@@ -1,6 +1,7 @@
 //! Protocol front ends for the twin. Each protocol is a pure, synchronous state machine (`uds`, `doip`, `xcp`,
 //! `can`, `secoc`) with thin async transports on top, so the logic can be tested without sockets.
 pub mod can;
+pub mod capture;
 pub mod doip;
 pub mod everest;
 pub mod hil;

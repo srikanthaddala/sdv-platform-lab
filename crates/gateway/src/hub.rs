@@ -35,6 +35,8 @@ pub struct Hub {
     snapshots: broadcast::Sender<Arc<str>>,
     telemetry: Mutex<Option<mpsc::UnboundedSender<Value>>>,
     external: Mutex<serde_json::Map<String, Value>>,
+    capture: Mutex<Option<crate::capture::Capture>>,
+    last_capture: Mutex<Option<(Vec<u8>, Vec<u8>, u64, u64)>>,
 }
 
 impl Hub {
@@ -58,6 +60,8 @@ impl Hub {
             snapshots: tx,
             telemetry: Mutex::new(None),
             external: Mutex::new(serde_json::Map::new()),
+            capture: Mutex::new(None),
+            last_capture: Mutex::new(None),
         })
     }
 
@@ -230,6 +234,9 @@ impl Hub {
                 let _ = g.sim.command(c);
             }
             g.sim.step();
+            if let Some(c) = self.capture.lock().unwrap().as_mut() {
+                c.on_step(&g.sim.twin);
+            }
             if let Some(tx) = tele.as_ref() {
                 if g.sim.tick >= g.next_telemetry_tick {
                     let period = (g.sim.twin.p.get(twin_core::Key::TCU_UPLOAD_S) / DT).round().max(1.0) as u64;
@@ -301,5 +308,42 @@ impl Hub {
     /// Attach extra, externally produced state to every snapshot (for example the charger bridge's view).
     pub fn set_external(&self, key: &str, value: Value) {
         self.external.lock().unwrap().insert(key.to_string(), value);
+    }
+}
+
+impl Hub {
+    /// Start recording (bus traffic to PCAP-NG, signals to MDF4). Replaces a recording in progress.
+    pub fn start_capture(&self) {
+        let t = self.lock().sim.time();
+        *self.capture.lock().unwrap() = Some(crate::capture::Capture::new(&self.spec, t));
+    }
+
+    /// Stop recording. Returns (packets, MDF records); the files stay available from `last_capture`.
+    pub fn stop_capture(&self) -> Option<(u64, u64)> {
+        let c = self.capture.lock().unwrap().take()?;
+        let r = (c.pcap.packets, c.mdf.count);
+        *self.last_capture.lock().unwrap() = Some((c.pcap.bytes().to_vec(), c.mdf.to_bytes(), r.0, r.1));
+        Some(r)
+    }
+
+    pub fn capturing(&self) -> bool {
+        self.capture.lock().unwrap().is_some()
+    }
+
+    /// The last finished recording: (pcapng, mdf4, packets, records).
+    pub fn last_capture(&self) -> Option<(Vec<u8>, Vec<u8>, u64, u64)> {
+        self.last_capture.lock().unwrap().clone()
+    }
+
+    /// Add packets to the recording, if one is running. `f` gets the capture and the vehicle time.
+    /// Never call this while holding the simulation lock.
+    pub fn capture_with(&self, f: impl FnOnce(&mut crate::capture::Pcap, f64)) {
+        if !self.capturing() {
+            return;
+        }
+        let t = self.lock().sim.time();
+        if let Some(c) = self.capture.lock().unwrap().as_mut() {
+            f(&mut c.pcap, t);
+        }
     }
 }

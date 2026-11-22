@@ -49,6 +49,9 @@ pub async fn serve_doip_tls(hub: Arc<Hub>, listener: TcpListener, config: Arc<to
 
 /// One DoIP connection, over any byte stream.
 async fn doip_connection<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(hub: Arc<Hub>, mut sock: S) {
+    use crate::capture::addr_of;
+    let rec = hub.clone();
+    let (tester, gw) = ((addr_of("tester"), 50000u16), (addr_of("gw"), 13400u16));
     let entity = Entity::default();
     let mut session = Session::default();
     let mut target = HubDiag(hub);
@@ -63,8 +66,15 @@ async fn doip_connection<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin
             let (out, consumed) = match doip::parse(&buf) {
                 Parsed::Incomplete => break,
                 Parsed::Invalid(code) => (vec![doip::encode(doip::ptype::HEADER_NACK, &[code])], usize::MAX),
-                Parsed::Frame { ptype, payload, consumed } => (session.handle(&entity, ptype, payload, &mut target), consumed),
+                Parsed::Frame { ptype, payload, consumed } => {
+                    let raw = buf[..consumed].to_vec();
+                    rec.capture_with(|p, t| p.tcp(t, tester, gw, &raw));
+                    (session.handle(&entity, ptype, payload, &mut target), consumed)
+                }
             };
+            for f in &out {
+                rec.capture_with(|p, t| p.tcp(t, gw, tester, f));
+            }
             for f in out {
                 if sock.write_all(&f).await.is_err() {
                     return;
@@ -101,10 +111,15 @@ pub async fn serve_xcp_udp(hub: Arc<Hub>, sock: UdpSocket) -> io::Result<()> {
     let mut ctr: u16 = 0;
     loop {
         let (n, peer) = sock.recv_from(&mut buf).await?;
+        let me = crate::capture::v4(sock.local_addr()?);
+        let req = buf[..n].to_vec();
+        hub.capture_with(|p, t| p.udp(t, crate::capture::v4(peer), me, &req));
         if let Some((_, pkt)) = xcp::parse_udp(&buf[..n]) {
             if let Some(resp) = hub.xcp(pkt) {
                 ctr = ctr.wrapping_add(1);
-                let _ = sock.send_to(&xcp::frame_udp(ctr, &resp), peer).await;
+                let out = xcp::frame_udp(ctr, &resp);
+                hub.capture_with(|p, t| p.udp(t, me, crate::capture::v4(peer), &out));
+                let _ = sock.send_to(&out, peer).await;
             }
         }
     }
@@ -131,7 +146,17 @@ pub fn router(hub: Arc<Hub>, static_dir: Option<std::path::PathBuf>, dev: bool) 
         }).collect::<Vec<_>>())) }))
         .route("/scenarios/{name}/run", post(run_scenario))
         .route("/reset", post(|State(h): State<Arc<Hub>>| async move { h.reset(); Json(json!({"ok": true})) }))
-        .route("/recording", get(|State(h): State<Arc<Hub>>| async move { Json(h.recording()) }));
+        .route("/recording", get(|State(h): State<Arc<Hub>>| async move { Json(h.recording()) }))
+        .route("/record", get(record_status))
+        .route("/record/start", post(|State(h): State<Arc<Hub>>| async move { h.start_capture(); Json(json!({"recording": true})) }))
+        .route("/record/stop", post(|State(h): State<Arc<Hub>>| async move {
+            match h.stop_capture() {
+                Some((packets, records)) => Json(json!({"recording": false, "packets": packets, "mdf_records": records})),
+                None => Json(json!({"recording": false, "error": "no recording in progress"})),
+            }
+        }))
+        .route("/record/pcapng", get(|State(h): State<Arc<Hub>>| async move { download(h.last_capture().map(|c| c.0), "application/vnd.tcpdump.pcap", "sdv-lab.pcapng") }))
+        .route("/record/mdf4", get(|State(h): State<Arc<Hub>>| async move { download(h.last_capture().map(|c| c.1), "application/octet-stream", "sdv-lab.mf4") }));
     let api = if dev {
         // Development aid: an endpoint that answers after N ms, so a headless browser screenshot can wait for page start-up.
         api.route("/dev/delay/{ms}", get(|Path(ms): Path<u64>| async move {
@@ -392,6 +417,11 @@ pub async fn run_can_tx(hub: Arc<Hub>, mut bus: Box<dyn Bus>) -> io::Result<()> 
             }
             out
         };
+        hub.capture_with(|p, t| {
+            for (id, data) in &frames {
+                p.can_fd(t, *id, data);
+            }
+        });
         for (id, data) in frames {
             bus.send(id, &data)?;
         }
@@ -407,6 +437,9 @@ pub async fn run_can_rx(hub: Arc<Hub>, mut bus: Box<dyn can::BusRx>) -> io::Resu
         let mut since_publish = 0u32;
         loop {
             let frame = bus.recv()?;
+            if let Some((id, data)) = &frame {
+                hub.capture_with(|p, t| p.can_fd(t, *id, data));
+            }
             let mut g = hub.lock();
             let now_ms = g.sim.time() * 1000.0;
             let protected = g.links.get("zcr-bms").map(|l| l.on).unwrap_or(true);
@@ -478,9 +511,14 @@ pub async fn serve_someip(hub: Arc<Hub>, data: UdpSocket, sd: UdpSocket, sd_targ
         tokio::select! {
             r = data.recv_from(&mut b1) => {
                 let (n, from) = r?;
+                let (src, dst, raw) = (crate::capture::v4(from), crate::capture::v4(me), b1[..n].to_vec());
+                hub.capture_with(|p, t| p.udp(t, src, dst, &raw));
                 let (protected, now_ids) = { let g = hub.lock(); (g.links.get(&link).map(|l| l.on).unwrap_or(true), limits(&g.sim.twin).1) };
                 let o = srv.on_request(from, &b1[..n], protected, now_ids);
-                for (to, m) in apply(&hub, o) { let _ = data.send_to(&m, to).await; }
+                for (to, m) in apply(&hub, o) {
+                    hub.capture_with(|p, t| p.udp(t, crate::capture::v4(me), crate::capture::v4(to), &m));
+                    let _ = data.send_to(&m, to).await;
+                }
             }
             r = sd.recv_from(&mut b2) => {
                 let (n, from) = r?;
@@ -495,8 +533,24 @@ pub async fn serve_someip(hub: Arc<Hub>, data: UdpSocket, sd: UdpSocket, sd_targ
                     hub.set_external("someip", serde_json::json!({"subscribers": srv.subscriber_count(), "port": me.port()}));
                 }
                 let due = { let g = hub.lock(); srv.events_due(&g.sim.twin, g.sim.time() * 1000.0, wall_ms()) };
-                for (to, m) in due { let _ = data.send_to(&m, to).await; }
+                for (to, m) in due {
+                    hub.capture_with(|p, t| p.udp(t, crate::capture::v4(me), crate::capture::v4(to), &m));
+                    let _ = data.send_to(&m, to).await;
+                }
             }
         }
+    }
+}
+
+async fn record_status(State(h): State<Arc<Hub>>) -> Json<Value> {
+    let last = h.last_capture().map(|(p, m, n, r)| json!({"pcapng_bytes": p.len(), "mdf4_bytes": m.len(), "packets": n, "mdf_records": r}));
+    Json(json!({"recording": h.capturing(), "last": last}))
+}
+
+fn download(body: Option<Vec<u8>>, mime: &'static str, name: &'static str) -> axum::response::Response {
+    use axum::http::header;
+    match body {
+        Some(b) => ([(header::CONTENT_TYPE, mime), (header::CONTENT_DISPOSITION, if name.ends_with("pcapng") { "attachment; filename=\"sdv-lab.pcapng\"" } else { "attachment; filename=\"sdv-lab.mf4\"" })], b).into_response(),
+        None => (StatusCode::NOT_FOUND, "no finished recording: POST /api/v1/record/start, then /record/stop").into_response(),
     }
 }
