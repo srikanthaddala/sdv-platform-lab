@@ -70,7 +70,10 @@ async fn an_iso15118_session_under_an_ocpp_csms_derates_when_the_twins_pack_over
     hub.command(Cmd::SetSoc { soc: 0.3 }).unwrap();
     hub.command(Cmd::Param { name: "TMS_PUMP_DUTY".into(), value: 10.0 }).unwrap();
     tokio::spawn({ let h = hub.clone(); async move { h.run().await } });
-    let cfg = Config { phases: 1, iso15118: true, auth_token: Some("DEADBEEF".into()), ..Config::default() };
+    // SDV_PNC=1: Plug and Charge (stack started with PNC=1 ./setup.sh): the car pays with its contract certificate over
+    // ISO TLS and no RFID token is presented. Otherwise external payment with the RFID token.
+    let pnc = std::env::var("SDV_PNC").is_ok();
+    let cfg = Config { phases: 1, iso15118: true, auth_token: (!pnc).then(|| "DEADBEEF".into()), ..Config::default() };
     tokio::spawn(everest::run_everest(hub.clone(), host, port, cfg, "1".into(), true));
 
     // The ISO 15118 session is established (SLAC, V2G messages, authorisation by token over OCPP) and charging starts.
@@ -95,4 +98,12 @@ async fn an_iso15118_session_under_an_ocpp_csms_derates_when_the_twins_pack_over
     assert!(log.contains("call.action=Authorize"), "the RFID token was authorised over OCPP");
     assert!(log.contains("call.action=TransactionEvent"), "the CSMS received TransactionEvent messages for the session");
     println!("CSMS saw {} TransactionEvent log lines", log.matches("call.action=TransactionEvent").count());
+    if pnc {
+        let out = Command::new("docker").args(["exec", "sdv-ocpp-everest-1", "cat", "/tmp/everest.log"]).output().unwrap();
+        let ev = String::from_utf8_lossy(&out.stdout);
+        assert!(ev.contains("Incoming TLS connection"), "ISO 15118 ran over TLS");
+        assert!(ev.contains("Local contract validation result: Valid"), "the contract certificate validated");
+        assert!(!ev.contains("Local contract validation result: Expired"));
+        println!("Plug and Charge: ISO TLS and a valid contract certificate");
+    }
 }

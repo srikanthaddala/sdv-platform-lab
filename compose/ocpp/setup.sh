@@ -29,9 +29,27 @@ docker cp vendor/everest-demo/manager/cached_certs_correct_name_emaid.tar.gz sdv
 docker cp vendor/everest-demo/manager/ocpp201-sp-config.sh sdv-ocpp-everest-1:/tmp/ocpp201-sp-config.sh
 docker exec -e DEMO_VERSION=v2.0.1-sp1 -e CSMS_SP1_BASE=ws://gateway:9310/ws -e CHARGE_STATION_ID="$STATION" \
   sdv-ocpp-everest-1 /bin/bash /tmp/ocpp201-sp-config.sh
-# ISO 15118 over TLS makes the simulated car pay with its Plug-and-Charge contract certificate, which in the demo's
-# cached certificate bundle has expired ("Local contract validation result: Expired"), so authorisation never
-# completes. With ISO TLS off the car uses external payment (EIM) and the RFID token registered above authorises.
-docker exec sdv-ocpp-everest-1 sed -i 's/tls_active: true/tls_active: false/' /ext/source/config/config-sil-ocpp201-pnc.yaml
+if [ "${PNC:-0}" = "1" ]; then
+  # Plug and Charge: ISO 15118 over TLS, the car pays with its contract certificate. The demo's cached PKI has expired
+  # ("Local contract validation result: Expired"), so generate a fresh ISO 15118-2 PKI with Josev's generator and
+  # install it where EVerest (charger and car) reads certificates.
+  echo "Plug and Charge: generating a fresh ISO 15118-2 PKI inside the charger container"
+  docker exec sdv-ocpp-everest-1 sh -c 'set -e; rm -rf /tmp/pki
+    cp -r /ext/dist/libexec/everest/3rd_party/josev/iso15118/shared/pki /tmp/pki; cd /tmp/pki
+    # The sample eMAID fails the ISO 15118 check-digit rule the CSMS enforces; use one with a valid check digit.
+    sed -i "s/UKSWI123456791A/UKSWI1234567915/" configs/contractLeafCert.cnf
+    sh create_certs.sh -v iso-2 > create.log 2>&1
+    cp -r iso15118_2/certs/* /ext/dist/etc/everest/certs/
+    cp /ext/dist/etc/everest/certs/ca/v2g/V2G_ROOT_CA.pem /ext/dist/etc/everest/certs/ca/csms/CSMS_ROOT_CA.pem
+    test -s iso15118_2/certs/client/mo/MO_LEAF.pem || { cat create.log; exit 1; }
+    echo "contract certificate:"; openssl x509 -in /ext/dist/etc/everest/certs/client/mo/MO_LEAF.pem -noout -subject -startdate -enddate'
+  echo "registering the contract (eMAID UKSWI1234567915) at the CSMS"
+  docker compose exec -T manager /usr/bin/curl -s http://localhost:9410/api/v0/token -H 'content-type: application/json' \
+    -d '{"countryCode":"UK","partyId":"SWI","contractId":"UKSWI1234567915","uid":"UKSWI1234567915","issuer":"SDV Lab","valid":true,"cacheMode":"ALWAYS"}'
+else
+  # External payment (EIM): with ISO TLS off the car does not offer its contract certificate, and the RFID token
+  # registered above authorises over OCPP. This avoids the expired contract certificate in the demo's bundle.
+  docker exec sdv-ocpp-everest-1 sed -i 's/tls_active: true/tls_active: false/' /ext/source/config/config-sil-ocpp201-pnc.yaml
+fi
 docker exec -d sdv-ocpp-everest-1 sh -c "sh /ext/build/run-scripts/run-sil-ocpp201-pnc.sh > /tmp/everest.log 2>&1"
 echo "charger starting; MQTT for the bridge on 127.0.0.1:11883, CSMS manager API on 127.0.0.1:9410"
