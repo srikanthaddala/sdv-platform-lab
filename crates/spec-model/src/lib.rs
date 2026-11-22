@@ -42,6 +42,7 @@ pub struct Addresses {
     pub doip_gateway: u32,
     pub xcp_base: u32,
     pub xcp_stride: u32,
+    pub xcp_meas_base: u32,
     pub uds_demo_key_xor: u32,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]

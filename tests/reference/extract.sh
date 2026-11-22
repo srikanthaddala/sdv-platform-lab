@@ -11,6 +11,7 @@ SRC=phase1-sdv-platform-lab.html
   sed -n '308,323p' $SRC         # PDEF, PM, P
   sed -n '328,337p' $SRC         # constants, S, F, mode, U, PROF, prof, dtcs, idsEv, mon
   sed -n '339,385p' $SRC         # step()
+  sed -n '305p;400,402p;535,556p' $SRC  # REAR, byte helpers, UDS server (uds, readDID, dtcB, DID tables)
   sed -n '388,396p' $SRC         # launchT, impact, DEFQ, BASE
   cat harness_tail.js
 } > phase1_model.js

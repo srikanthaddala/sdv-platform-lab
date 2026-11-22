@@ -25,7 +25,7 @@ fn main() {
     }
     for (n, x) in [
         ("DOIP_TESTER", a.doip_tester), ("DOIP_TCU", a.doip_tcu), ("DOIP_GATEWAY", a.doip_gateway),
-        ("XCP_BASE", a.xcp_base), ("XCP_STRIDE", a.xcp_stride), ("UDS_DEMO_KEY_XOR", a.uds_demo_key_xor),
+        ("XCP_BASE", a.xcp_base), ("XCP_STRIDE", a.xcp_stride), ("XCP_MEAS_BASE", a.xcp_meas_base), ("UDS_DEMO_KEY_XOR", a.uds_demo_key_xor),
     ] {
         writeln!(o, "pub const {n}: u32 = {x:#x};").unwrap();
     }

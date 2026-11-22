@@ -18,6 +18,10 @@ pub fn a2l(s: &Spec) -> String {
         writeln!(o, "   VALUE 0x{:08X} RL_FLOAT32 0 CM_IDENT {} {}", s.param_addr(i), p.min, p.max).unwrap();
         writeln!(o, "   PHYS_UNIT \"{}\"\n  /end CHARACTERISTIC", p.unit).unwrap();
     }
+    for (i, g) in s.signals.iter().enumerate().filter(|(_, g)| g.dtype != "string") {
+        let name = g.path.replace('.', "_");
+        writeln!(o, "\n  /begin MEASUREMENT {name} \"{}\"\n   FLOAT32_IEEE CM_IDENT 1 0 -1e9 1e9\n   ECU_ADDRESS 0x{:08X}\n   PHYS_UNIT \"{}\"\n  /end MEASUREMENT", g.path, s.addresses.xcp_meas_base + i as u32 * 4, g.unit).unwrap();
+    }
     o.push_str(" /end MODULE\n/end PROJECT\n");
     o
 }

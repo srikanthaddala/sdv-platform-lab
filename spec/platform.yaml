@@ -26,6 +26,7 @@ addresses:
   doip_gateway: 0x1000
   xcp_base: 0x80010000
   xcp_stride: 4
+  xcp_meas_base: 0x80020000   # read-only measurement values (f32), one per VSS signal in spec order
   uds_demo_key_xor: 0xA5C3F00F  # demo SecurityAccess: key = seed XOR this
 
 components:

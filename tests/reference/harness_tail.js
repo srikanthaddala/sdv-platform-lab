@@ -15,3 +15,6 @@ function __run(m, seconds, dt, every, setup) {
 }
 function __impact(q) { return JSON.stringify(impact(q).map(r => r[2])); }
 function __defaults() { return JSON.stringify(DEFQ); }
+function __stepN(m, n, dt, setup) { mode = m; S.lp = 0; if (setup) (0, eval)(setup); for (let i = 0; i < n; i++) step(dt); }
+function __uds(e, q) { __now = globalThis.__NOW || 0; return JSON.stringify(uds(e, q)); }
+function __ids() { return JSON.stringify(ids.map(x => x.msg)); }
