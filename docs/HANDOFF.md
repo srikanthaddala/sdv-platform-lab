@@ -41,9 +41,11 @@ web/                      browser client                   tests/reference/  the
 ```
 
 ## State
-M0, M1, M2, M4 (ECU to plant stub), M5 done and checked. M3: IEC 61851 and ISO 15118-2 sessions against the real EVerest
-charger with the twin as the car are verified. See STATUS.md for the exact result of the OCPP 2.0.1 run and for the open
-gaps: twin-to-Renode over vcan (needs `sudo modprobe vcan` etc.), TLS on DoIP/MQTT/KUKSA, SOME/IP, MDF4/PCAP.
+All milestones and the second-round items (TLS, Plug and Charge, OCPP SP2/3, ISO 15118-20, SOME/IP, PCAP-NG/MDF4
+recording, 3D bench, WebGPU sweep) are done and checked; see docs/STATUS.md. The one open item is twin-to-Renode over vcan,
+which needs `sudo modprobe vcan && sudo ip link add dev vcan0 type vcan && sudo ip link set up vcan0` once, then
+`cargo test -p gateway --test hil_vcan -- --ignored --nocapture`. Validation tools live in the `sdv-tools` image (tshark,
+asammdf): keep it, Sri asked not to delete installed tools.
 
 ## Useful commands
 ```
