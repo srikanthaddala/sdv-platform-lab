@@ -53,6 +53,8 @@ pub enum Limiter {
     ObcPMax,
     #[serde(rename = "BMS_I_CHG_MAX")]
     BmsIChgMax,
+    #[serde(rename = "EVSE_OFFER")]
+    EvseOffer,
 }
 
 impl Limiter {
@@ -73,6 +75,7 @@ impl Limiter {
             Limiter::RegenBraking => "Regen braking",
             Limiter::ObcPMax => "OBC_P_MAX",
             Limiter::BmsIChgMax => "BMS_I_CHG_MAX",
+            Limiter::EvseOffer => "EVSE_OFFER",
         }
     }
 }
@@ -112,6 +115,13 @@ impl Default for UserInput {
     }
 }
 
+/// Current limits an external BMS ECU commands, in amperes at the pack terminals.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct BmsExternal {
+    pub i_dis_max_a: f64,
+    pub i_chg_max_a: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct State {
     pub t: f64,
@@ -138,6 +148,11 @@ pub struct State {
     pub limiter: Limiter,
     pub charging: bool,
     pub p_chg: f64,
+    /// Power the charger (EVSE) currently offers, kW. `None` means unlimited, as in Phase 1.
+    pub offer_kw: Option<f64>,
+    /// Limits set by an external BMS ECU (hardware-in-the-loop). When present they replace the built-in BMS logic,
+    /// derating included: the firmware is responsible for it.
+    pub bms_ext: Option<BmsExternal>,
     /// Seconds of spoofed torque request still being accepted (attack effect).
     pub spoof: f64,
     /// Seconds of replayed BMS status still being accepted (attack effect).
@@ -154,7 +169,7 @@ impl Default for State {
         Self {
             t: 0.0, v: 0.0, soc: 0.82, soc_shown: 0.82, t_cell: 27.0, t_inv_f: 35.0, t_inv_r: 35.0, t_cool: 25.0,
             i: 0.0, v_pack: 0.0, p: 0.0, t_f: 0.0, t_r: 0.0, thr: 0.0, brk: 0.0, steer: 0.0, regen: 0.0, bar: 0.0,
-            odo: 0.0, wrot: 0.0, rpm: 0.0, limiter: Limiter::Idle, charging: false, p_chg: 0.0, spoof: 0.0,
+            odo: 0.0, wrot: 0.0, rpm: 0.0, limiter: Limiter::Idle, charging: false, p_chg: 0.0, offer_kw: None, bms_ext: None, spoof: 0.0,
             replay: 0.0, flood: 0.0, hpc_load: 0.18, lp: 0, hold: 0.0,
         }
     }
@@ -363,9 +378,13 @@ impl Twin {
 
         let ocv = PACK_SERIES_CELLS * (CELL_OCV_BASE_V + CELL_OCV_SPAN_V * s.soc);
         let r = PACK_RESISTANCE_OHM;
-        let f_t = clamp(1.0 - (s.t_cell - p.get(BMS_T_DERATE)) / 10.0, 0.0, 1.0);
+        let f_t_builtin = clamp(1.0 - (s.t_cell - p.get(BMS_T_DERATE)) / 10.0, 0.0, 1.0);
+        let f_t = if s.bms_ext.is_some() { 1.0 } else { f_t_builtin };
         let soc_ok = s.soc * 100.0 > p.get(BMS_SOC_MIN);
-        let p_bat = ocv * p.get(BMS_I_DIS_MAX) / 1000.0 * f_t * if soc_ok { 1.0 } else { 0.0 };
+        let p_bat = match s.bms_ext {
+            Some(e) => ocv * e.i_dis_max_a.max(0.0) / 1000.0,
+            None => ocv * p.get(BMS_I_DIS_MAX) / 1000.0 * f_t * if soc_ok { 1.0 } else { 0.0 },
+        };
         let f_f = clamp(1.0 - (s.t_inv_f - p.get(MCUF_T_LIMIT)) / 10.0, 0.0, 1.0);
         let f_r = clamp(1.0 - (s.t_inv_r - p.get(MCUR_T_LIMIT)) / 10.0, 0.0, 1.0)
             * if f.inv_oc || f.link_r { 0.0 } else { 1.0 };
@@ -430,7 +449,10 @@ impl Twin {
             }
         }
         pm = (t_f + t_r) * w / 1000.0;
-        let chg_cap = p.get(BMS_I_CHG_MAX) * ocv / 1000.0;
+        let chg_cap = match s.bms_ext {
+            Some(e) => e.i_chg_max_a.max(0.0) * ocv / 1000.0,
+            None => p.get(BMS_I_CHG_MAX) * ocv / 1000.0,
+        };
         s.limiter = if charging {
             if p.get(OBC_P_MAX) < chg_cap { Limiter::ObcPMax } else { Limiter::BmsIChgMax }
         } else if thr > 0.02 {
@@ -472,6 +494,26 @@ impl Twin {
             if s.soc > 0.8 {
                 pc *= clamp((1.0 - s.soc) / 0.2, 0.05, 1.0);
             }
+            // Deviations from Phase 1 (both inactive at defaults, so the differential tests still hold bit for bit):
+            // a hot pack accepts less charge, and an external charger may offer less than the vehicle could take.
+            pc *= f_t;
+            let mut offer_binds = false;
+            if let Some(o) = s.offer_kw {
+                let o = o.max(0.0);
+                if o < pc {
+                    pc = o;
+                    offer_binds = true;
+                }
+            }
+            s.limiter = if f_t < 1.0 {
+                Limiter::BmsTDerate
+            } else if offer_binds {
+                Limiter::EvseOffer
+            } else if p.get(OBC_P_MAX) < chg_cap {
+                Limiter::ObcPMax
+            } else {
+                Limiter::BmsIChgMax
+            };
             s.p_chg = pc;
             pe = aux - pc * 0.93;
             p_chg_in = pc * 0.93;

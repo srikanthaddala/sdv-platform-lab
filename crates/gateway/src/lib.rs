@@ -2,6 +2,8 @@
 //! `can`, `secoc`) with thin async transports on top, so the logic can be tested without sockets.
 pub mod can;
 pub mod doip;
+pub mod everest;
+pub mod hil;
 pub mod hub;
 pub mod kuksa;
 pub mod net;

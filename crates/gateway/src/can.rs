@@ -103,3 +103,32 @@ impl Bus for SocketCanBus {
         self.0.write_frame(&f)
     }
 }
+
+/// Where received frames come from. Returns `Ok(None)` when nothing arrived within the read timeout.
+pub trait BusRx: Send {
+    fn recv(&mut self) -> io::Result<Option<(u32, Vec<u8>)>>;
+}
+
+pub struct SocketCanRx(socketcan::CanFdSocket);
+
+impl SocketCanRx {
+    pub fn open(iface: &str) -> io::Result<Self> {
+        use socketcan::Socket;
+        let s = socketcan::CanFdSocket::open(iface)?;
+        s.set_read_timeout(std::time::Duration::from_millis(5))?;
+        Ok(Self(s))
+    }
+}
+
+impl BusRx for SocketCanRx {
+    fn recv(&mut self) -> io::Result<Option<(u32, Vec<u8>)>> {
+        use socketcan::{CanAnyFrame, EmbeddedFrame, Frame, Socket};
+        match self.0.read_frame() {
+            Ok(CanAnyFrame::Normal(f)) => Ok(Some((f.raw_id(), f.data().to_vec()))),
+            Ok(CanAnyFrame::Fd(f)) => Ok(Some((f.raw_id(), f.data().to_vec()))),
+            Ok(_) => Ok(None),
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+}

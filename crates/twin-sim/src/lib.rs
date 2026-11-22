@@ -18,6 +18,11 @@ pub enum Command {
     ResetParam { name: String },
     ClearDtcs { ecu: String },
     SetSoc { soc: f64 },
+    /// Charger-side offer in kW (`None` = unlimited). Driven by an external EVSE.
+    ChargerOffer { kw: Option<f64> },
+    /// Current limits from an external BMS ECU. `release` hands control back to the built-in BMS.
+    BmsLimits { dis_a: f64, chg_a: f64 },
+    BmsRelease,
     AttackSpoofTorque,
     AttackReplaySoc,
     AttackDiscoveryFlood,
@@ -49,6 +54,9 @@ pub fn apply(tw: &mut Twin, c: &Command) -> Result<(), CommandError> {
             tw.s.soc = *soc;
             tw.s.soc_shown = *soc;
         }
+        Command::ChargerOffer { kw } => tw.s.offer_kw = *kw,
+        Command::BmsLimits { dis_a, chg_a } => tw.s.bms_ext = Some(twin_core::BmsExternal { i_dis_max_a: *dis_a, i_chg_max_a: *chg_a }),
+        Command::BmsRelease => tw.s.bms_ext = None,
         Command::AttackSpoofTorque => tw.inject_spoofed_torque(),
         Command::AttackReplaySoc => tw.inject_replayed_soc(),
         Command::AttackDiscoveryFlood => tw.inject_discovery_flood(),

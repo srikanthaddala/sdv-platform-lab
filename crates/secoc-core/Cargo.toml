@@ -1,0 +1,10 @@
+[package]
+name = "secoc-core"
+description = "AUTOSAR SecOC (CMAC-AES-128, 24-bit MAC, 8-bit truncated freshness) as no_std code shared by the gateway and the ECU firmware."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+aes = { version = "0.8", default-features = false }
+cmac = { version = "0.7", default-features = false }

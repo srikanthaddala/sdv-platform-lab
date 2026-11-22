@@ -396,6 +396,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "bms-logic"
+version = "0.1.0"
+
+[[package]]
 name = "boa_ast"
 version = "0.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1306,6 +1310,7 @@ version = "0.1.0"
 dependencies = [
  "aes",
  "axum 0.8.9",
+ "bms-logic",
  "boa_engine",
  "cmac",
  "config",
@@ -1316,6 +1321,7 @@ dependencies = [
  "reqwest",
  "rumqttc",
  "rumqttd",
+ "secoc-core",
  "serde",
  "serde_json",
  "socketcan",
@@ -3138,6 +3144,14 @@ dependencies = [
  "twin-core",
  "twin-sim",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "secoc-core"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "cmac",
 ]
 
 [[package]]

@@ -1,0 +1,6 @@
+[package]
+name = "bms-logic"
+description = "The BMS control logic as no_std code: runs in the ECU firmware (Renode) and in host tests against the twin."
+version.workspace = true
+edition.workspace = true
+license.workspace = true

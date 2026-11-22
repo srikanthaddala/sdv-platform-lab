@@ -145,7 +145,7 @@ fn payloads_match_the_phase_1_frame_layouts() {
 #[test]
 fn encode_decode_roundtrips_to_the_signal_resolution() {
     for tw in states() {
-        for m in &gateway::spec().can_messages {
+        for m in gateway::spec().can_messages.iter().filter(|m| m.direction == "tx") {
             let payload = can::encode(m, &tw);
             assert_eq!(payload.len(), can::payload_len(m));
             for ((name, v), sig) in can::decode(m, &payload).into_iter().zip(&m.signals) {
@@ -176,7 +176,7 @@ fn a_lost_wheel_speed_sensor_shows_as_the_invalid_marker_only_on_that_wheel() {
 #[test]
 fn protected_frames_have_valid_canfd_lengths() {
     let tw = Twin::new(1);
-    for m in &gateway::spec().can_messages {
+    for m in gateway::spec().can_messages.iter().filter(|m| m.direction == "tx") {
         let mut tx = Tx::new(m.id as u16, secoc::DEMO_KEY);
         let f = tx.protect(&can::encode(m, &tw));
         let padded = can::pad(f.clone());

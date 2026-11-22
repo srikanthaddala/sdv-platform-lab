@@ -197,6 +197,42 @@ can_messages:
       - {name: PhaseVoltage,  start_byte: 2, bytes: 2, signed: false, factor: 0.1,  offset: 0, unit: V,  source: "const:230"}
       - {name: PhaseCurrent,  start_byte: 4, bytes: 2, signed: false, factor: 0.1,  offset: 0, unit: A,  source: charge_a}
 
+# Plant <-> ECU interface for hardware-in-the-loop. The twin plays the plant: it sends what the BMS ECU would measure
+# (BmsPlant) and the calibration the vehicle holds for it (BmsCal); the ECU answers with the limits it commands
+# (BmsLimits, direction rx). `sink` names the twin quantity a received signal drives.
+  - id: 0x1A8
+    name: BmsPlant
+    sender: plant
+    link: zcr-bms
+    cycle_ms: 10
+    signals:
+      - {name: CellMaxTemp,  start_byte: 0, bytes: 2, signed: false, factor: 0.1,  offset: -40, unit: degC, source: cell_max_c}
+      - {name: PackVoltage,  start_byte: 2, bytes: 2, signed: false, factor: 0.1,  offset: 0,   unit: V,    source: pack_v}
+      - {name: PackCurrent,  start_byte: 4, bytes: 2, signed: true,  factor: 0.1,  offset: 0,   unit: A,    source: pack_a}
+      - {name: Soc,          start_byte: 6, bytes: 2, signed: false, factor: 0.01, offset: 0,   unit: "%",  source: soc_pct}
+  - id: 0x1C0
+    name: BmsCal
+    sender: plant
+    link: zcr-bms
+    cycle_ms: 100
+    signals:
+      - {name: IDisMax,  start_byte: 0, bytes: 2, signed: false, factor: 0.1,  offset: 0, unit: A,    source: "param:BMS_I_DIS_MAX"}
+      - {name: IChgMax,  start_byte: 2, bytes: 2, signed: false, factor: 0.1,  offset: 0, unit: A,    source: "param:BMS_I_CHG_MAX"}
+      - {name: TDerate,  start_byte: 4, bytes: 2, signed: false, factor: 0.1,  offset: 0, unit: degC, source: "param:BMS_T_DERATE"}
+      - {name: SocMin,   start_byte: 6, bytes: 2, signed: false, factor: 0.01, offset: 0, unit: "%",  source: "param:BMS_SOC_MIN"}
+  - id: 0x1B0
+    name: BmsLimits
+    sender: bms
+    link: zcr-bms
+    cycle_ms: 10
+    direction: rx
+    signals:
+      - {name: DischargeLimit, start_byte: 0, bytes: 2, signed: false, factor: 0.1,   offset: 0, unit: A, sink: bms_dis_limit_a}
+      - {name: ChargeLimit,    start_byte: 2, bytes: 2, signed: false, factor: 0.1,   offset: 0, unit: A, sink: bms_chg_limit_a}
+      - {name: Derate,         start_byte: 4, bytes: 1, signed: false, factor: 0.004, offset: 0, unit: "", sink: bms_derate}
+      - {name: Alive,          start_byte: 5, bytes: 1, signed: false, factor: 1,     offset: 0, unit: "", sink: bms_alive}
+
+
 # Live data identifiers readable with UDS 0x22. value_u16 = round((x + offset) * scale), clamped to 0..65535.
 dids:
   - {ecu: bms,  did: 0x4001, name: SOC,            source: soc_shown_pct,    scale: 100, offset: 0,  unit: "%"}

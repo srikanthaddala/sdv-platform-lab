@@ -63,6 +63,10 @@ pub struct Link {
     pub phy: String,
     pub sec: String,
 }
+fn tx() -> String {
+    "tx".into()
+}
+
 impl Link {
     pub fn id(&self) -> String {
         format!("{}-{}", self.a, self.b)
@@ -106,6 +110,9 @@ pub struct CanMessage {
     pub sender: String,
     pub link: String,
     pub cycle_ms: u32,
+    /// "tx": the gateway sends it onto the bus. "rx": an ECU sends it and the gateway consumes it.
+    #[serde(default = "tx")]
+    pub direction: String,
     pub signals: Vec<CanSignal>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -117,7 +124,12 @@ pub struct CanSignal {
     pub factor: f64,
     pub offset: f64,
     pub unit: String,
+    /// Twin quantity to send (tx messages).
+    #[serde(default)]
     pub source: String,
+    /// Twin quantity a received signal drives (rx messages).
+    #[serde(default)]
+    pub sink: Option<String>,
     #[serde(default)]
     pub invalid_when: Option<String>,
 }
@@ -180,6 +192,20 @@ impl Spec {
         for m in &self.can_messages {
             if !link_ids.contains(&m.link) {
                 e.push(format!("can message {}: unknown link {}", m.name, m.link));
+            }
+            if m.sender != "plant" && !ids.contains(&m.sender.as_str()) {
+                e.push(format!("can message {}: unknown sender {}", m.name, m.sender));
+            }
+            if m.direction != "tx" && m.direction != "rx" {
+                e.push(format!("can message {}: direction must be tx or rx", m.name));
+            }
+            for s in &m.signals {
+                if m.direction == "rx" && s.sink.is_none() {
+                    e.push(format!("can signal {}.{}: rx signals need a sink", m.name, s.name));
+                }
+                if m.direction == "tx" && s.source.is_empty() {
+                    e.push(format!("can signal {}.{}: tx signals need a source", m.name, s.name));
+                }
             }
             for s in &m.signals {
                 if s.start_byte + s.bytes > 64 {

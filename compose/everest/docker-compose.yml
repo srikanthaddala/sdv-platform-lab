@@ -1,0 +1,25 @@
+# EVerest software-in-the-loop charger (AC, one EVSE) from the LF Energy everest-demo images.
+# The MQTT broker is published on 127.0.0.1:11883 so the ev-bridge can run on the host or in the compose network.
+# Pinned tag: everest-demo was last updated 2025-12, so pin rather than track `latest` (docs/decisions/0001).
+name: sdv-everest
+services:
+  mqtt-server:
+    image: ghcr.io/everest/everest-demo/mqtt-server:${EVEREST_TAG:-2025.10.0-single-phase}
+    ports:
+      - "127.0.0.1:11883:1883"
+    logging:
+      driver: none
+  manager:
+    image: ghcr.io/everest/everest-demo/manager:${EVEREST_TAG:-2025.10.0-single-phase}
+    depends_on:
+      - mqtt-server
+    environment:
+      - MQTT_SERVER_ADDRESS=mqtt-server
+    entrypoint: "sh /ext/build/run-scripts/run-sil.sh"
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2048mb
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=0

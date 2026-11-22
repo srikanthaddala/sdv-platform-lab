@@ -378,7 +378,7 @@ async fn can_frames_are_cyclic_authenticated_and_stop_with_the_rear_link() {
     assert!((60..=160).contains(&n_bms), "{n_bms} BMS frames");
     assert_eq!(rx.rejected, 0);
     let ids: std::collections::BTreeSet<u32> = frames.lock().unwrap().iter().map(|(i, _)| *i).collect();
-    assert_eq!(ids.len(), spec.can_messages.len(), "every message is sent");
+    assert_eq!(ids.len(), spec.can_messages.iter().filter(|m| m.direction == "tx").count(), "every transmitted message is sent");
     // rear link down: BMS and charger frames stop, front frames continue
     post(&l, "/command", json!({"cmd": "fault", "key": "link_r", "on": true})).await;
     tokio::time::sleep(Duration::from_millis(100)).await;

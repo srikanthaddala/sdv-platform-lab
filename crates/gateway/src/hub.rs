@@ -34,6 +34,7 @@ pub struct Hub {
     inner: Mutex<Inner>,
     snapshots: broadcast::Sender<Arc<str>>,
     telemetry: Mutex<Option<mpsc::UnboundedSender<Value>>>,
+    external: Mutex<serde_json::Map<String, Value>>,
 }
 
 impl Hub {
@@ -56,6 +57,7 @@ impl Hub {
             spec,
             snapshots: tx,
             telemetry: Mutex::new(None),
+            external: Mutex::new(serde_json::Map::new()),
         })
     }
 
@@ -193,6 +195,7 @@ impl Hub {
             "events": tw.events.iter().rev().take(20).collect::<Vec<_>>(),
             "links": g.links.0,
             "hash": format!("{:016x}", tw.state_hash()),
+            "external": Value::Object(self.external.lock().unwrap().clone()),
         })
     }
 
@@ -291,5 +294,12 @@ impl DiagTarget for HubDiag {
             Some(r) => DiagResult::Response(r),
             None => DiagResult::NoResponse,
         }
+    }
+}
+
+impl Hub {
+    /// Attach extra, externally produced state to every snapshot (for example the charger bridge's view).
+    pub fn set_external(&self, key: &str, value: Value) {
+        self.external.lock().unwrap().insert(key.to_string(), value);
     }
 }

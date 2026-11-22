@@ -33,9 +33,14 @@ fn every_vss_signal_resolves_to_a_twin_accessor() {
 fn every_can_and_did_source_resolves() {
     let tw = twin_core::Twin::new(1);
     let s = spec();
+    const SINKS: [&str; 4] = ["bms_dis_limit_a", "bms_chg_limit_a", "bms_derate", "bms_alive"];
     for m in &s.can_messages {
         for g in &m.signals {
-            assert!(tw.numeric(&g.source).is_some(), "{}.{} uses unknown source {}", m.name, g.name, g.source);
+            if m.direction == "rx" {
+                assert!(SINKS.contains(&g.sink.as_deref().unwrap_or("")), "{}.{} has unknown sink {:?}", m.name, g.name, g.sink);
+            } else {
+                assert!(tw.numeric(&g.source).is_some(), "{}.{} uses unknown source {}", m.name, g.name, g.source);
+            }
         }
     }
     for d in &s.dids {

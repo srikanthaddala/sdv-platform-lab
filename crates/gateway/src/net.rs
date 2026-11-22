@@ -343,6 +343,9 @@ pub async fn run_can_tx(hub: Arc<Hub>, mut bus: Box<dyn Bus>) -> io::Result<()> 
             let now_ms = g.sim.time() * 1000.0;
             let mut out = Vec::new();
             for (i, m) in spec.can_messages.iter().enumerate() {
+                if m.direction != "tx" {
+                    continue;
+                }
                 if now_ms + 1e-9 < next_ms[i] {
                     continue;
                 }
@@ -366,4 +369,53 @@ pub async fn run_can_tx(hub: Arc<Hub>, mut bus: Box<dyn Bus>) -> io::Result<()> 
             bus.send(id, &data)?;
         }
     }
+}
+
+/// Receive limit frames from a BMS ECU on the bus. Runs on a blocking thread because SocketCAN reads block.
+pub async fn run_can_rx(hub: Arc<Hub>, mut bus: Box<dyn can::BusRx>) -> io::Result<()> {
+    use crate::hil::HilRx;
+    use serde_json::json;
+    let mut hil = HilRx::new(&hub.spec);
+    tokio::task::spawn_blocking(move || -> io::Result<()> {
+        let mut since_publish = 0u32;
+        loop {
+            let frame = bus.recv()?;
+            let mut g = hub.lock();
+            let now_ms = g.sim.time() * 1000.0;
+            let protected = g.links.get("zcr-bms").map(|l| l.on).unwrap_or(true);
+            if let Some((id, data)) = frame {
+                if id == hil.id() {
+                    match hil.on_frame(id, &data, now_ms, protected) {
+                        Ok(c) => {
+                            let _ = g.sim.command(c);
+                            if let Some(l) = g.links.get_mut("zcr-bms") {
+                                l.verified += 1;
+                            }
+                        }
+                        Err(_) => {
+                            if let Some(l) = g.links.get_mut("zcr-bms") {
+                                l.rejected += 1;
+                            }
+                            g.sim.twin.event(twin_core::Severity::Warn, "BmsLimits frame rejected (SecOC or plausibility check)");
+                        }
+                    }
+                }
+            }
+            if let Some(c) = hil.watchdog(now_ms) {
+                let _ = g.sim.command(c);
+                g.sim.twin.event(twin_core::Severity::High, "BMS ECU silent for 200 ms: zero current commanded (fail-safe)");
+            }
+            since_publish += 1;
+            if since_publish >= 20 {
+                since_publish = 0;
+                drop(g);
+                hub.set_external("hil", json!({
+                    "active": hil.active(), "failsafe": hil.failsafe, "accepted": hil.accepted, "rejected": hil.rejected,
+                    "last_limits_a": hil.last,
+                }));
+            }
+        }
+    })
+    .await
+    .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?
 }

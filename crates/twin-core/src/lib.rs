@@ -10,7 +10,7 @@ pub mod signals;
 pub mod spec;
 
 pub use impact::{impact, launch_time, ImpactRow};
-pub use model::{Dtc, Event, Faults, Ledger, Limiter, Mode, Severity, State, Twin, UserInput};
+pub use model::{BmsExternal, Dtc, Event, Faults, Ledger, Limiter, Mode, Severity, State, Twin, UserInput};
 pub use params::{ParamError, Params};
 pub use signals::Signal;
 pub use spec::Key;

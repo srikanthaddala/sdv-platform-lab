@@ -16,6 +16,8 @@ axum = { version = "0.8", features = ["ws"] }
 tower-http = { version = "0.6", features = ["cors", "fs"] }
 futures-util = "0.3"
 rumqttc = "0.25"
+
+secoc-core = { path = "../secoc-core" }
 aes = "0.8"
 cmac = "0.7"
 socketcan = "4"
@@ -30,6 +32,7 @@ protox = "0.10"
 tonic-prost-build = "0.14"
 
 [dev-dependencies]
+bms-logic = { path = "../bms-logic" }
 rumqttd = "0.20"
 boa_engine = "0.22"
 config = { version = "0.14", default-features = false, features = ["toml"] }

@@ -19,7 +19,8 @@ const USAGE: &str = "sdv-gateway: the platform twin on real vehicle protocols
   --dev              development endpoints (for headless screenshots)
   --mqtt HOST:PORT   publish telemetry and answer diagnostics      [SDV_MQTT]
   --can IFACE        send SecOC-protected CAN-FD frames, e.g. vcan0 [SDV_CAN]
-  --kuksa URL        publish VSS signals to a KUKSA databroker, e.g. http://127.0.0.1:55555 [SDV_KUKSA]";
+  --kuksa URL        publish VSS signals to a KUKSA databroker, e.g. http://127.0.0.1:55555 [SDV_KUKSA]
+  --everest HOST:PORT  bridge to an EVerest charger (MQTT); --phases N [SDV_EVEREST]";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -73,11 +74,25 @@ async fn main() -> ExitCode {
         println!("sdv-gateway: KUKSA databroker {url}");
         tasks.spawn(gateway::kuksa::run_kuksa(hub.clone(), url, 10.0));
     }
+    if let Some(e) = arg(&args, "--everest", "SDV_EVEREST") {
+        let (h, p) = e.rsplit_once(':').map(|(h, p)| (h.to_string(), p.parse().unwrap_or(1883))).unwrap_or((e.clone(), 1883));
+        let phases = arg(&args, "--phases", "SDV_PHASES").and_then(|s| s.parse().ok()).unwrap_or(1);
+        println!("sdv-gateway: EVerest charger bridge {h}:{p}, {phases} phase(s) (run at --factor 1 so charger energy and the twin stay in step)");
+        let cfg = gateway::everest::Config { phases, ..Default::default() };
+        tasks.spawn(gateway::everest::run_everest(hub.clone(), h, p, cfg, "1".into(), true));
+    }
     if let Some(iface) = arg(&args, "--can", "SDV_CAN") {
         match can::SocketCanBus::open(&iface) {
             Ok(bus) => {
                 println!("sdv-gateway: CAN-FD on {iface}");
                 tasks.spawn(net::run_can_tx(hub.clone(), Box::new(bus)));
+                match can::SocketCanRx::open(&iface) {
+                    Ok(rx) => {
+                        println!("sdv-gateway: HIL receive on {iface} (BmsLimits 0x1B0, SecOC checked, 200 ms fail-safe)");
+                        tasks.spawn(net::run_can_rx(hub.clone(), Box::new(rx)));
+                    }
+                    Err(e) => eprintln!("CAN receive disabled: {e}"),
+                }
             }
             Err(e) => {
                 eprintln!("cannot open CAN interface {iface}: {e}");

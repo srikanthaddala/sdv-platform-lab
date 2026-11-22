@@ -72,6 +72,9 @@ impl Twin {
         if let Some(x) = source.strip_prefix("const:") {
             return x.parse().ok();
         }
+        if source == "soc_pct" {
+            return Some(self.s.soc * 100.0);
+        }
         if source == "charge_a" {
             return Some(self.s.p_chg * 1000.0 / 690.0);
         }
