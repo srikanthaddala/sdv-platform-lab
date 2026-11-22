@@ -17,7 +17,8 @@ const USAGE: &str = "sdv-gateway: the platform twin on real vehicle protocols
   --http-port P      REST + WebSocket (default 8080)               [SDV_HTTP_PORT]
   --web DIR          also serve static files (the web client)      [SDV_WEB]
   --mqtt HOST:PORT   publish telemetry and answer diagnostics      [SDV_MQTT]
-  --can IFACE        send SecOC-protected CAN-FD frames, e.g. vcan0 [SDV_CAN]";
+  --can IFACE        send SecOC-protected CAN-FD frames, e.g. vcan0 [SDV_CAN]
+  --kuksa URL        publish VSS signals to a KUKSA databroker, e.g. http://127.0.0.1:55555 [SDV_KUKSA]";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -66,6 +67,10 @@ async fn main() -> ExitCode {
         let (h, p) = m.rsplit_once(':').map(|(h, p)| (h.to_string(), p.parse().unwrap_or(1883))).unwrap_or((m.clone(), 1883));
         println!("sdv-gateway: MQTT {h}:{p}");
         tasks.spawn(net::run_mqtt(hub.clone(), h, p));
+    }
+    if let Some(url) = arg(&args, "--kuksa", "SDV_KUKSA") {
+        println!("sdv-gateway: KUKSA databroker {url}");
+        tasks.spawn(gateway::kuksa::run_kuksa(hub.clone(), url, 10.0));
     }
     if let Some(iface) = arg(&args, "--can", "SDV_CAN") {
         match can::SocketCanBus::open(&iface) {
