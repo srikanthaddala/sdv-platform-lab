@@ -74,3 +74,11 @@ pre.tall{max-height:560px}
 @media(max-width:980px){.work,.two{grid-template-columns:minmax(0,1fr)}.left{border-right:0}.side{max-height:none}}
 @media(max-width:600px){h1{font-size:20px}.kpi{min-width:76px;padding:4px 8px}.kpi b{font-size:17px}.kpi.lim{min-width:0;flex:1 1 100%}
 .stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mut);font-size:12px}.stack td:empty{display:none}}
+.bench{position:relative;height:340px;border:1px solid var(--rule);border-radius:10px;background:var(--panel);margin-bottom:12px;overflow:hidden}
+.bench>canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.bench[hidden]{display:none}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12px;padding:3px 8px;border-radius:6px;display:none;white-space:nowrap}
+.benchnote{position:absolute;right:10px;bottom:8px;pointer-events:none}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 14px;font-size:13.5px}
+.kv span:nth-child(odd){color:var(--mut)}
+@media(max-width:600px){.bench{height:280px}}

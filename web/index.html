@@ -52,6 +52,7 @@
       <div class="kpi"><b id="kt">0</b><span>cell max °C</span></div>
       <div class="kpi lim"><b id="kl">—</b><span>active limiter</span></div>
     </div>
+    <div class="bench" id="bench"><canvas id="c3" aria-label="3D view of the skateboard: click a component"></canvas><div class="tip" id="tip"></div><div class="benchnote small mut" id="benchnote">Drag to orbit, click a component</div></div>
     <div class="manual" id="manual" hidden>
       <label>Accel <input type="range" id="uthr" min="0" max="1" step="0.01" value="0.3"></label>
       <label>Brake <input type="range" id="ubrk" min="0" max="1" step="0.01" value="0"></label>
@@ -65,6 +66,7 @@
     <table class="stack"><thead><tr><th>DTC</th><th>ECU</th><th>Description</th><th>Status</th></tr></thead><tbody id="dtcb"></tbody></table>
   </div>
   <aside class="side">
+    <div class="card" id="insp"></div>
     <div class="card">
       <h2>System impact of the current calibration</h2>
       <div class="note">Recomputed from every parameter each time you change one. Δ is against factory defaults.</div>
@@ -119,6 +121,7 @@
   <div class="note">Each cell is a full launch simulation with two parameters varied, run by the same Rust code in WebAssembly. Click a cell to apply its values.</div>
   <div class="row">
     <select id="gx" aria-label="X axis"></select><select id="gy" aria-label="Y axis"></select>
+    <select id="gb" aria-label="Compute backend"><option value="both" selected>Rust WASM and WebGPU, compared</option><option value="wasm">Rust WASM only</option><option value="gpu">WebGPU only</option></select>
     <select id="gn" aria-label="Resolution"><option value="32">32 × 32</option><option value="64" selected>64 × 64</option><option value="128">128 × 128</option><option value="256">256 × 256</option></select>
     <button id="grun">Run sweep</button>
   </div>
@@ -144,6 +147,8 @@
   </div>
 </section>
 
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

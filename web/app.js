@@ -2,6 +2,8 @@
 const dbg = (m) => window.__dbg && window.__dbg(m);
 dbg('module running');
 import init, { WasmTwin } from './pkg/sdv_wasm.js';
+import { createBench } from './bench3d.js';
+import { gpuInit, gpuSweep, maxDiff } from './gpu.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -223,17 +225,38 @@ function sweepTwin() {
   return t;
 }
 
-function runSweep() {
-  const ax = +$('#gx').value, ay = +$('#gy').value, n = +$('#gn').value;
+async function runSweep() {
+  const ax = +$('#gx').value, ay = +$('#gy').value, n = +$('#gn').value, backend = $('#gb').value;
   if (ax === ay) { $('#ginfo').textContent = 'Pick two different parameters.'; return; }
-  const t = sweepTwin();
-  const t0 = performance.now();
-  const r = t.sweep(ax, ay, n);
-  const ms = performance.now() - t0;
+  const parts = [];
+  let r = null, rw = null, rg = null;
+  if (backend !== 'gpu') {
+    const t = sweepTwin();
+    const t0 = performance.now();
+    rw = t.sweep(ax, ay, n);
+    parts.push(`Rust WASM (one thread) ${(performance.now() - t0).toFixed(0)} ms`);
+    r = rw;
+  }
+  if (backend !== 'wasm') {
+    const gname = await gpuInit();
+    if (gname) {
+      const P = Object.fromEntries(S.be.params().map((p) => [p.name, p.value]));
+      const base = [P.BMS_I_DIS_MAX, P.MCUF_TQ_MAX, P.MCUR_TQ_MAX, P.VCU_V_MAX, 2150];
+      const t0 = performance.now();
+      rg = await gpuSweep(base, ax, ay, n, SW.map((s) => [s[2], s[3]]));
+      parts.push(`WebGPU on ${gname} ${(performance.now() - t0).toFixed(0)} ms`);
+      r = r || rg;
+    } else {
+      parts.push('WebGPU is not available in this browser');
+      if (!r) { $('#ginfo').textContent = parts.join(' · '); return; }
+    }
+  }
+  if (rw && rg) parts.push(`largest difference GPU (f32) vs Rust (f64): ${(maxDiff(rw, rg) * 1000).toFixed(1)} ms`);
   S.heat = { r, n, ax, ay };
+  S.lastSweep = { wasm: rw, gpu: rg };
   drawHeat();
   const ok = [...r].filter((x) => x < 30);
-  $('#ginfo').textContent = `${(n * n).toLocaleString()} launch simulations in ${ms.toFixed(0)} ms (Rust in WebAssembly, one thread). Fastest ${ok.length ? Math.min(...ok).toFixed(2) : '—'} s. Dark is quicker, grey never reaches 100 km/h.`;
+  $('#ginfo').textContent = `${(n * n).toLocaleString()} launch simulations: ${parts.join(' · ')}. Fastest ${ok.length ? Math.min(...ok).toFixed(2) : '—'} s. Dark is quicker, grey never reaches 100 km/h.`;
 }
 
 function drawHeat() {
@@ -365,6 +388,7 @@ function loop(now) {
   const dt = Math.min(0.1, (now - prev) / 1000); prev = now;
   if (S.be) {
     if (S.running) S.be.advance(dt, S.factor);
+    if (S.bench && S.snap) S.bench.paint(dt, S.snap.state, S.steerRatio || 15);
     uiAcc += dt;
     if (uiAcc >= 0.1) {
       uiAcc = 0;
@@ -376,6 +400,9 @@ function loop(now) {
 }
 
 function updateUi(snap) {
+  S.snap = snap;
+  if ((S.uiTicks = (S.uiTicks || 0) + 1) % 10 === 1) { S.steerRatio = (S.be.params().find((p) => p.name === 'EPS_RACK_RATIO') || {}).value || 15; drawInspector(); }
+  if (S.bench && S.running) pulseTraffic(snap);
   const s = snap.state;
   $('#kv').textContent = (s.v * 3.6).toFixed(0); $('#kp').textContent = s.p.toFixed(0);
   $('#ks').textContent = (s.soc_shown * 100).toFixed(1); $('#kt').textContent = s.t_cell.toFixed(1);
@@ -403,6 +430,15 @@ async function selfTest() {
   check('out-of-range calibration is rejected', bad !== 'ok', bad);
   const sw = t.sweep(0, 2, 16);
   check('sweep returns 256 cells', sw.length === 256 && sw.every((x) => x > 0));
+  check('3D bench (three.js, WebGL) is running', !!S.bench);
+  if (S.bench) { const p = S.bench.probe(); check('3D scene draws pixels', p.drawn > 0.05 * p.total, `${p.drawn}/${p.total} pixels on ${p.renderer}`); }
+  const g = await gpuInit();
+  if (g) {
+    const P = Object.fromEntries(JSON.parse(t.params()).map((p) => [p.name, p.value]));
+    const rg = await gpuSweep([P.BMS_I_DIS_MAX, P.MCUF_TQ_MAX, P.MCUR_TQ_MAX, P.VCU_V_MAX, 2150], 0, 2, 16, SW.map((s) => [s[2], s[3]]));
+    const d = maxDiff(sw, rg);
+    check('WebGPU sweep matches the Rust sweep within 20 ms', d < 0.02, (d * 1000).toFixed(2) + ' ms on ' + g);
+  } else out.push('SKIP WebGPU not available in this browser');
   document.title = 'SELFTEST ' + (out.every((l) => l.startsWith('PASS')) ? 'PASS' : 'FAIL');
   const pre = h('pre', { id: 'selftest', text: out.join('\n') });
   document.body.prepend(pre);
@@ -414,6 +450,8 @@ async function start() {
   await init();
   S.wasm = WasmTwin;
   S.platform = await (await fetch('platform.json')).json();
+  try { S.bench = createBench($('#c3'), $('#bench'), $('#tip'), S.platform, selectComponent); } catch (e) { S.bench = null; dbg('3D bench failed: ' + e); }
+  if (!S.bench) { $('#bench').hidden = true; dbg('3D bench off (three.js not loaded)'); } else dbg('3D bench on');
   for (const c of S.platform.components) ECU_NAME[c.id] = c.sn;
   wireControls(); setupDiag();
   if (new URLSearchParams(location.search).has('selftest')) await selfTest();
@@ -426,3 +464,43 @@ async function start() {
   requestAnimationFrame(loop);
 }
 try { await start(); } catch (e) { document.body.prepend(h("pre", { class: "bad", text: "Failed to start: " + e })); }
+
+// ---------------------------------------------------------------- 3D bench traffic and component inspector
+
+const PATHS = [
+  [['bms', 'zcr', 'gw', 'hpc'], 0x14c3cc], [['mcuf', 'zcf', 'gw', 'hpc'], 0x14c3cc], [['mcur', 'zcr', 'gw', 'hpc'], 0x14c3cc],
+  [['esc', 'zcf'], 0xf0a54b], [['eps', 'zcf'], 0xf0a54b], [['tms', 'zcf'], 0xf0a54b], [['obc', 'zcr'], 0xf0a54b],
+  [['hpc', 'gw', 'tcu'], 0x8fb3ff], [['adas', 'zcf', 'gw', 'hpc'], 0x14c3cc],
+];
+let pulseIdx = 0;
+function pulseTraffic(snap) {
+  // Two packets per UI tick, cycling through the bus paths; the rear zone goes quiet when its link is down.
+  for (let k = 0; k < 2; k++) {
+    const [path, col] = PATHS[pulseIdx++ % PATHS.length];
+    if (snap.faults && snap.faults.link_r && path.includes('zcr')) continue;
+    S.bench.pulse(path, col);
+  }
+}
+
+function selectComponent(id) {
+  S.selected = id;
+  if (S.bench) S.bench.select(id);
+  drawInspector();
+}
+
+function drawInspector() {
+  const c = S.platform.components.find((x) => x.id === (S.selected || 'bms'));
+  if (!c) return;
+  const link = S.platform.links.find((l) => l.b === c.id && l.a !== 'tester');
+  const dtcs = (S.snap?.dtcs || []).filter((d) => d.ecu === c.id);
+  const params = S.be ? S.be.params().filter((p) => p.ecu === c.id) : [];
+  $('#insp').replaceChildren(
+    h('h2', { text: c.name }),
+    h('div', { class: 'note', text: c.role }),
+    h('div', { class: 'kv' },
+      h('span', { text: 'DoIP logical address' }), h('span', { class: 'mono', text: '0x' + c.la.toString(16).toUpperCase().padStart(4, '0') }),
+      h('span', { text: 'IP address' }), h('span', { class: 'mono', text: c.ip || 'CAN-FD only' }),
+      h('span', { text: 'Uplink' }), h('span', { text: link ? `${link.phy} to ${ECU_NAME[link.a] || link.a} (${link.sec})` : 'Backbone root' }),
+      h('span', { text: 'Calibration' }), h('span', { text: params.length ? params.map((p) => p.name).join(', ') : 'none' }),
+      h('span', { text: 'DTCs' }), h('span', { class: dtcs.some((d) => d.active) ? 'bad' : '', text: dtcs.length ? dtcs.map((d) => `${d.code} ${d.active ? 'active' : 'stored'}`).join(', ') : 'none' })));
+}
