@@ -1,10 +1,44 @@
 # SDV Platform Lab, Phase 2
 
-A Rust vehicle twin that behaves like a real EV for testing charging, ML, cybersecurity and IoT tools.
-Start with `docs/HANDOFF.md` (handoff and status) and `docs/PHASE2_PLAN.md` (full plan).
+A Rust vehicle twin that behaves like a real EV for developing and testing charging, ML, cybersecurity and IoT tools.
+The same physics runs in the browser (WebAssembly) and on a backend that speaks real vehicle protocols.
+
+Read `docs/STATUS.md` first: what is done, how each claim is checked, what is not done.
+`docs/PHASE2_PLAN.md` is the original plan; `docs/HANDOFF.md` is the hand-off for a new session.
+
+## Quick start
 
 ```
-cargo run -p xtask -- check     # validate spec/platform.yaml
-cargo run -p xtask -- gen       # emit generated/{platform.a2l, platform.dbc, vss.json, platform.json}
-cargo test --workspace          # fidelity contract + differential test against the Phase 1 JS model
+cargo test --workspace                       # fidelity contract, differential tests against the Phase 1 JS, protocols, fuzzing
+cargo run -p xtask -- gen                    # generated/{platform.a2l, platform.dbc, vss.json, platform.json}
+cargo run -p xtask -- web                    # build the WASM twin into web/ (needs: rustup target add wasm32-unknown-unknown;
+                                             #   cargo install wasm-bindgen-cli --version 0.2.130)
+cargo run --release -p gateway -- --web web  # backend + web client on http://127.0.0.1:8080 (--help for all options)
+docker compose -f compose/docker-compose.yml up --build   # gateway + KUKSA databroker + Mosquitto, loopback only
 ```
+
+Open `http://127.0.0.1:8080`: choose "Browser (WASM twin)" or "Gateway (backend twin)".
+
+## Talking to the platform
+
+| Interface | Default endpoint | Example client (Rust) |
+|---|---|---|
+| UDS over DoIP | `127.0.0.1:13400` | `cargo run -p gateway --example uds_doip` |
+| XCP on UDP, A2L in `generated/` | `127.0.0.1:5555` | `cargo run -p gateway --example xcp_calibrate -- 127.0.0.1:5555 BMS_I_DIS_MAX 350` |
+| VSS via Eclipse KUKSA | `127.0.0.1:55555` | `cargo run -p gateway --example vss_get` |
+| MQTT telemetry and remote diagnostics | `127.0.0.1:1883` | `cargo run -p gateway --example mqtt_diag` |
+| REST + WebSocket | `127.0.0.1:8080` | `curl http://127.0.0.1:8080/api/v1/signals` |
+| CAN-FD with SecOC | `--can vcan0` | needs a vcan interface (see STATUS.md) |
+
+## What else is here
+
+| Path | What |
+|---|---|
+| `crates/twin-core` | The physics. No I/O, no clock; native and wasm32. |
+| `crates/twin-sim` | Virtual clock, scenarios, fault and attack injection, bit-exact record and replay. `twin-sim list` |
+| `crates/gateway` | Protocol front ends, the EVerest charger bridge, HIL receiver. |
+| `crates/fleet` | Thousands of twins in parallel: labelled datasets and a detector scoring harness. `sdv-fleet score` |
+| `crates/secoc-core`, `crates/bms-logic` | `no_std` code shared by the gateway and the ECU firmware. |
+| `hil/firmware`, `hil/renode` | Rust firmware for a virtual BMS ECU, run in Renode on an emulated STM32H753. |
+| `compose/everest`, `compose/ocpp` | A real EVerest charger (IEC 61851, or ISO 15118-2 with an OCPP 2.0.1 CSMS). |
+| `web/` | Browser client. `?selftest=1` runs the WASM twin against the native result. |

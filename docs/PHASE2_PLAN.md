@@ -1,6 +1,9 @@
 # SDV Platform Lab, Phase 2 plan
 
-Status: draft for approval, 2026-11-22. Nothing is built yet.
+Status: approved and built, 2026-11-22. This file is the plan as approved; docs/STATUS.md records what was actually delivered, how
+each claim is checked, and where reality differed from the plan (notably: IDS stayed optional, the calibration gate and the MCP
+server were dropped when the scope was re-cut around a simulator that feeds back like a real vehicle, and ISO 15118 / OCPP needed
+ISO TLS off because the demo's contract certificate has expired).
 
 ## 1. Goal
 

@@ -29,5 +29,9 @@ docker cp vendor/everest-demo/manager/cached_certs_correct_name_emaid.tar.gz sdv
 docker cp vendor/everest-demo/manager/ocpp201-sp-config.sh sdv-ocpp-everest-1:/tmp/ocpp201-sp-config.sh
 docker exec -e DEMO_VERSION=v2.0.1-sp1 -e CSMS_SP1_BASE=ws://gateway:9310/ws -e CHARGE_STATION_ID="$STATION" \
   sdv-ocpp-everest-1 /bin/bash /tmp/ocpp201-sp-config.sh
-docker exec -d sdv-ocpp-everest-1 sh /ext/build/run-scripts/run-sil-ocpp201-pnc.sh
+# ISO 15118 over TLS makes the simulated car pay with its Plug-and-Charge contract certificate, which in the demo's
+# cached certificate bundle has expired ("Local contract validation result: Expired"), so authorisation never
+# completes. With ISO TLS off the car uses external payment (EIM) and the RFID token registered above authorises.
+docker exec sdv-ocpp-everest-1 sed -i 's/tls_active: true/tls_active: false/' /ext/source/config/config-sil-ocpp201-pnc.yaml
+docker exec -d sdv-ocpp-everest-1 sh -c "sh /ext/build/run-scripts/run-sil-ocpp201-pnc.sh > /tmp/everest.log 2>&1"
 echo "charger starting; MQTT for the bridge on 127.0.0.1:11883, CSMS manager API on 127.0.0.1:9410"
