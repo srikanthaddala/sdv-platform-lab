@@ -14,6 +14,7 @@ path = "src/main.rs"
 
 [dependencies]
 spec-model = { path = "../crates/spec-model" }
+pki = { path = "../crates/pki" }
 serde_json.workspace = true
 
 [dev-dependencies]

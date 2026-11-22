@@ -41,7 +41,17 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("web") => web(&spec, &root),
-        _ => fail("usage: cargo run -p xtask -- <check | gen [out-dir] | web>"),
+        Some("certs") => {
+            let dir = args.get(1).map(PathBuf::from).unwrap_or_else(|| root.join("generated/certs"));
+            match pki::generate(&["tester", "gateway", "backend"]).map_err(|e| e.to_string()).and_then(|p| p.write(&dir).map_err(|e| e.to_string())) {
+                Ok(()) => {
+                    println!("test PKI in {}: ca.pem, server.pem/.key, tester, gateway, backend client certificates (NOT for production)", dir.display());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(&e),
+            }
+        }
+        _ => fail("usage: cargo run -p xtask -- <check | gen [out-dir] | web | certs [out-dir]>"),
     }
 }
 

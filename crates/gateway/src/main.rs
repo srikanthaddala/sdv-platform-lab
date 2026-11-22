@@ -20,7 +20,13 @@ const USAGE: &str = "sdv-gateway: the platform twin on real vehicle protocols
   --mqtt HOST:PORT   publish telemetry and answer diagnostics      [SDV_MQTT]
   --can IFACE        send SecOC-protected CAN-FD frames, e.g. vcan0 [SDV_CAN]
   --kuksa URL        publish VSS signals to a KUKSA databroker, e.g. http://127.0.0.1:55555 [SDV_KUKSA]
-  --everest HOST:PORT  bridge to an EVerest charger (MQTT); --phases N, --iso15118, --token RFID [SDV_EVEREST]";
+  --everest HOST:PORT  bridge to an EVerest charger (MQTT); --phases N, --iso15118, --token RFID [SDV_EVEREST]
+
+TLS (PEM files; `cargo run -p xtask -- certs` makes a test PKI in generated/certs):
+  --tls-cert F --tls-key F      enable DoIP over TLS (ISO 13400-2) on --doip-tls-port (default 3496)
+  --tls-client-ca F             require tester client certificates signed by this CA (mutual TLS)
+  --mqtt-ca F [--mqtt-cert F --mqtt-key F]   MQTT over TLS, with a client certificate for mutual TLS
+  --kuksa-ca F                  KUKSA over TLS (use an https:// URL)";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -57,22 +63,62 @@ async fn main() -> ExitCode {
     let doip_udp = bind!(format!("DoIP UDP {bind}:{doip}"), UdpSocket::bind((bind.as_str(), doip)));
     let xcp_udp = bind!(format!("XCP UDP {bind}:{xcp}"), UdpSocket::bind((bind.as_str(), xcp)));
     let http_l = bind!(format!("HTTP {bind}:{http}"), TcpListener::bind((bind.as_str(), http)));
+    let read = |f: Option<String>| -> Result<Option<String>, String> { f.map(|p| gateway::tls::read(&p)).transpose() };
+    macro_rules! must {
+        ($e:expr) => {
+            match $e {
+                Ok(x) => x,
+                Err(e) => {
+                    eprintln!("TLS configuration: {e}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        };
+    }
+    let doip_tls = match (must!(read(arg(&args, "--tls-cert", "SDV_TLS_CERT"))), must!(read(arg(&args, "--tls-key", "SDV_TLS_KEY")))) {
+        (Some(c), Some(k)) => {
+            let ca = must!(read(arg(&args, "--tls-client-ca", "SDV_TLS_CLIENT_CA")));
+            let cfg = must!(gateway::tls::server_config(&c, &k, ca.as_deref()));
+            let p = port("--doip-tls-port", "SDV_DOIP_TLS_PORT", 3496);
+            let l = bind!(format!("DoIP TLS {bind}:{p}"), TcpListener::bind((bind.as_str(), p)));
+            println!("sdv-gateway: DoIP over TLS on {p}{}", if ca.is_some() { ", client certificates required" } else { "" });
+            Some((l, cfg))
+        }
+        (None, None) => None,
+        _ => {
+            eprintln!("--tls-cert and --tls-key go together");
+            return ExitCode::FAILURE;
+        }
+    };
+    let mqtt_tls = match must!(read(arg(&args, "--mqtt-ca", "SDV_MQTT_CA"))) {
+        Some(ca) => {
+            let cert = must!(read(arg(&args, "--mqtt-cert", "SDV_MQTT_CERT")));
+            let key = must!(read(arg(&args, "--mqtt-key", "SDV_MQTT_KEY")));
+            let client = cert.as_deref().zip(key.as_deref());
+            Some(must!(gateway::tls::client_config(&ca, client)))
+        }
+        None => None,
+    };
+    let kuksa_ca = must!(read(arg(&args, "--kuksa-ca", "SDV_KUKSA_CA")));
 
     let mut tasks = tokio::task::JoinSet::new();
     tasks.spawn({ let h = hub.clone(); async move { h.run().await; Ok(()) } });
     tasks.spawn(net::serve_doip_tcp(hub.clone(), doip_tcp));
+    if let Some((l, cfg)) = doip_tls {
+        tasks.spawn(net::serve_doip_tls(hub.clone(), l, cfg));
+    }
     tasks.spawn(net::serve_doip_udp(doip_udp));
     tasks.spawn(net::serve_xcp_udp(hub.clone(), xcp_udp));
     tasks.spawn(net::serve_http(hub.clone(), http_l, arg(&args, "--web", "SDV_WEB").map(PathBuf::from), args.iter().any(|a| a == "--dev")));
     println!("sdv-gateway: DoIP {doip} (TCP+UDP), XCP/UDP {xcp}, HTTP+WS {http}, seed {seed}, {factor}x real time");
     if let Some(m) = arg(&args, "--mqtt", "SDV_MQTT") {
         let (h, p) = m.rsplit_once(':').map(|(h, p)| (h.to_string(), p.parse().unwrap_or(1883))).unwrap_or((m.clone(), 1883));
-        println!("sdv-gateway: MQTT {h}:{p}");
-        tasks.spawn(net::run_mqtt(hub.clone(), h, p));
+        println!("sdv-gateway: MQTT {h}:{p}{}", if mqtt_tls.is_some() { " over TLS" } else { "" });
+        tasks.spawn(net::run_mqtt_tls(hub.clone(), h, p, mqtt_tls));
     }
     if let Some(url) = arg(&args, "--kuksa", "SDV_KUKSA") {
         println!("sdv-gateway: KUKSA databroker {url}");
-        tasks.spawn(gateway::kuksa::run_kuksa(hub.clone(), url, 10.0));
+        tasks.spawn(gateway::kuksa::run_kuksa_tls(hub.clone(), url, 10.0, kuksa_ca));
     }
     if let Some(e) = arg(&args, "--everest", "SDV_EVEREST") {
         let (h, p) = e.rsplit_once(':').map(|(h, p)| (h.to_string(), p.parse().unwrap_or(1883))).unwrap_or((e.clone(), 1883));

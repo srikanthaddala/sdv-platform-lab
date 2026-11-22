@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/spec-model", "crates/secoc-core", "crates/bms-logic", "crates/wasm-check", "crates/twin-core", "crates/twin-sim", "crates/gateway", "crates/wasm", "crates/fleet", "xtask"]
+members = ["crates/spec-model", "crates/pki", "crates/secoc-core", "crates/bms-logic", "crates/wasm-check", "crates/twin-core", "crates/twin-sim", "crates/gateway", "crates/wasm", "crates/fleet", "xtask"]
 
 [workspace.package]
 version = "0.1.0"

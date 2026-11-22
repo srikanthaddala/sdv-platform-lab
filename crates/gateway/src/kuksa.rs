@@ -47,10 +47,26 @@ pub async fn publish_all(client: &mut ValClient<tonic::transport::Channel>, hub:
 }
 
 /// Keep publishing at `hz` until the process ends; reconnects if the databroker restarts.
+/// Connect, over TLS when `ca_pem` is given (the endpoint is then `https://host:port`).
+pub async fn connect(endpoint: &str, ca_pem: Option<&str>) -> Result<ValClient<tonic::transport::Channel>, String> {
+    use tonic::transport::{Certificate, ClientTlsConfig, Endpoint};
+    crate::tls::install_crypto();
+    let mut ep = Endpoint::from_shared(endpoint.to_string()).map_err(|e| e.to_string())?;
+    if let Some(ca) = ca_pem {
+        let host = ep.uri().host().unwrap_or("localhost").to_string();
+        ep = ep.tls_config(ClientTlsConfig::new().ca_certificate(Certificate::from_pem(ca)).domain_name(host)).map_err(|e| e.to_string())?;
+    }
+    ep.connect().await.map(ValClient::new).map_err(|e| e.to_string())
+}
+
 pub async fn run_kuksa(hub: Arc<Hub>, endpoint: String, hz: f64) -> io::Result<()> {
+    run_kuksa_tls(hub, endpoint, hz, None).await
+}
+
+pub async fn run_kuksa_tls(hub: Arc<Hub>, endpoint: String, hz: f64, ca_pem: Option<String>) -> io::Result<()> {
     let period = Duration::from_secs_f64(1.0 / hz.max(0.1));
     loop {
-        match ValClient::connect(endpoint.clone()).await {
+        match connect(&endpoint, ca_pem.as_deref()).await {
             Ok(mut client) => {
                 let mut tick = tokio::time::interval(period);
                 loop {
@@ -68,7 +84,11 @@ pub async fn run_kuksa(hub: Arc<Hub>, endpoint: String, hz: f64) -> io::Result<(
 
 /// Read one signal back from the databroker (used by tests and tools).
 pub async fn get_value(endpoint: &str, path: &str) -> Result<Option<Value>, tonic::Status> {
-    let mut c = ValClient::connect(endpoint.to_string()).await.map_err(|e| tonic::Status::unavailable(e.to_string()))?;
+    get_value_tls(endpoint, path, None).await
+}
+
+pub async fn get_value_tls(endpoint: &str, path: &str, ca_pem: Option<&str>) -> Result<Option<Value>, tonic::Status> {
+    let mut c = connect(endpoint, ca_pem).await.map_err(tonic::Status::unavailable)?;
     let r = c.get_value(v2::GetValueRequest {
         signal_id: Some(SignalId { signal: Some(signal_id::Signal::Path(path.to_string())) }),
     }).await?;

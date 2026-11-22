@@ -1,0 +1,8 @@
+target/
+hil/firmware/target/
+hil/firmware/target-badkey/
+web/pkg/
+web/generated/
+compose/ocpp/vendor/
+generated/certs/
+.git/

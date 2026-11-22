@@ -1,0 +1,26 @@
+# TLS everywhere TCP is used. Overlay on docker-compose.yml:
+#   cargo run -p xtask -- certs        # test PKI in generated/certs
+#   docker compose -f compose/docker-compose.yml -f compose/docker-compose.tls.yml up --build
+# DoIP over TLS on 3496 requires a tester certificate (generated/certs/tester.pem). MQTT on 8883 requires a client
+# certificate. KUKSA serves gRPC over TLS. Plain DoIP on 13400 stays available for tools that cannot do TLS.
+services:
+  gateway:
+    command: ["--bind", "0.0.0.0", "--factor", "1", "--web", "/srv/web",
+              "--tls-cert", "/certs/server.pem", "--tls-key", "/certs/server.key", "--tls-client-ca", "/certs/ca.pem",
+              "--mqtt", "mosquitto:8883", "--mqtt-ca", "/certs/ca.pem", "--mqtt-cert", "/certs/gateway.pem", "--mqtt-key", "/certs/gateway.key",
+              "--kuksa", "https://kuksa:55555", "--kuksa-ca", "/certs/ca.pem"]
+    volumes:
+      - ../generated/certs:/certs:ro
+    ports:
+      - "127.0.0.1:3496:3496"        # DoIP over TLS
+  kuksa:
+    command: ["--vss", "/vss.json", "--tls-cert", "/certs/server.pem", "--tls-private-key", "/certs/server.key"]
+    volumes:
+      - ../generated/certs:/certs:ro
+  mosquitto:
+    command: ["mosquitto", "-c", "/mosquitto/config/mosquitto.conf"]
+    volumes:
+      - ./mosquitto-tls.conf:/mosquitto/config/mosquitto.conf:ro
+      - ../generated/certs:/certs:ro
+    ports:
+      - "127.0.0.1:8883:8883"

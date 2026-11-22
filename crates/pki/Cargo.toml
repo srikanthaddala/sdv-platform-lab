@@ -1,0 +1,9 @@
+[package]
+name = "pki"
+description = "Test PKI for the lab: a CA, a server certificate and client certificates, generated in Rust."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+rcgen = "0.14"

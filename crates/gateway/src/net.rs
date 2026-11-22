@@ -27,37 +27,56 @@ use twin_sim::{Command, Scenario};
 
 pub async fn serve_doip_tcp(hub: Arc<Hub>, listener: TcpListener) -> io::Result<()> {
     loop {
-        let (mut sock, _) = listener.accept().await?;
-        let hub = hub.clone();
+        let (sock, _) = listener.accept().await?;
+        tokio::spawn(doip_connection(hub.clone(), sock));
+    }
+}
+
+/// DoIP over TLS (ISO 13400-2:2019, port 3496). With a client CA configured, testers must present a certificate.
+pub async fn serve_doip_tls(hub: Arc<Hub>, listener: TcpListener, config: Arc<tokio_rustls::rustls::ServerConfig>) -> io::Result<()> {
+    let acceptor = tokio_rustls::TlsAcceptor::from(config);
+    loop {
+        let (sock, _) = listener.accept().await?;
+        let (hub, acceptor) = (hub.clone(), acceptor.clone());
         tokio::spawn(async move {
-            let entity = Entity::default();
-            let mut session = Session::default();
-            let mut target = HubDiag(hub);
-            let mut buf: Vec<u8> = Vec::new();
-            let mut chunk = [0u8; 4096];
-            loop {
-                match sock.read(&mut chunk).await {
-                    Ok(0) | Err(_) => return,
-                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
-                }
-                loop {
-                    let (out, consumed) = match doip::parse(&buf) {
-                        Parsed::Incomplete => break,
-                        Parsed::Invalid(code) => (vec![doip::encode(doip::ptype::HEADER_NACK, &[code])], usize::MAX),
-                        Parsed::Frame { ptype, payload, consumed } => (session.handle(&entity, ptype, payload, &mut target), consumed),
-                    };
-                    for f in out {
-                        if sock.write_all(&f).await.is_err() {
-                            return;
-                        }
-                    }
-                    if consumed == usize::MAX {
-                        return; // invalid header: NACK sent, close the connection as ISO 13400 requires
-                    }
-                    buf.drain(..consumed);
-                }
+            // A failed handshake (wrong CA, no client certificate) just drops the connection.
+            if let Ok(tls) = acceptor.accept(sock).await {
+                doip_connection(hub, tls).await;
             }
         });
+    }
+}
+
+/// One DoIP connection, over any byte stream.
+async fn doip_connection<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(hub: Arc<Hub>, mut sock: S) {
+    let entity = Entity::default();
+    let mut session = Session::default();
+    let mut target = HubDiag(hub);
+    let mut buf: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match sock.read(&mut chunk).await {
+            Ok(0) | Err(_) => return,
+            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+        }
+        loop {
+            let (out, consumed) = match doip::parse(&buf) {
+                Parsed::Incomplete => break,
+                Parsed::Invalid(code) => (vec![doip::encode(doip::ptype::HEADER_NACK, &[code])], usize::MAX),
+                Parsed::Frame { ptype, payload, consumed } => (session.handle(&entity, ptype, payload, &mut target), consumed),
+            };
+            for f in out {
+                if sock.write_all(&f).await.is_err() {
+                    return;
+                }
+            }
+            let _ = sock.flush().await;
+            if consumed == usize::MAX {
+                let _ = sock.shutdown().await;
+                return; // invalid header: NACK sent, close the connection as ISO 13400 requires
+            }
+            buf.drain(..consumed);
+        }
     }
 }
 
@@ -284,8 +303,16 @@ async fn ws_session(socket: WebSocket, hub: Arc<Hub>) {
 /// Publishes telemetry to `vehicle/{VIN}/telemetry` and answers diagnostic requests posted to
 /// `vehicle/{VIN}/diag/req` as `{"id": "...", "ecu": "bms", "uds": "22 F1 90"}` on `.../diag/resp`.
 pub async fn run_mqtt(hub: Arc<Hub>, host: String, port: u16) -> io::Result<()> {
-    use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
+    run_mqtt_tls(hub, host, port, None).await
+}
+
+/// As `run_mqtt`, over TLS when `tls` is given (with a client certificate in it for mutual TLS).
+pub async fn run_mqtt_tls(hub: Arc<Hub>, host: String, port: u16, tls: Option<Arc<tokio_rustls::rustls::ClientConfig>>) -> io::Result<()> {
+    use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS, TlsConfiguration, Transport};
     let mut opts = MqttOptions::new("sdv-gateway", host, port);
+    if let Some(cfg) = tls {
+        opts.set_transport(Transport::tls_with_config(TlsConfiguration::Rustls(cfg)));
+    }
     opts.set_keep_alive(Duration::from_secs(10));
     let (client, mut eventloop) = AsyncClient::new(opts, 64);
     let req_topic = format!("vehicle/{VIN}/diag/req");
