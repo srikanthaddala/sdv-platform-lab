@@ -3,7 +3,9 @@
 pub mod can;
 pub mod doip;
 pub mod hub;
+pub mod net;
 pub mod secoc;
+pub mod security;
 pub mod uds;
 pub mod xcp;
 

@@ -1,1 +1,88 @@
-fn main() {}
+use gateway::{can, hub::Hub, net};
+use std::{env, path::PathBuf, process::ExitCode};
+use tokio::net::{TcpListener, UdpSocket};
+
+fn arg(args: &[String], name: &str, env_name: &str) -> Option<String> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1).cloned()).or_else(|| env::var(env_name).ok())
+}
+
+const USAGE: &str = "sdv-gateway: the platform twin on real vehicle protocols
+
+  --bind ADDR        listen address (default 0.0.0.0)             [SDV_BIND]
+  --seed N           simulation seed (default 1)                   [SDV_SEED]
+  --factor X         simulated seconds per wall second (default 1) [SDV_FACTOR]
+  --scenario NAME    start a built-in scenario (see twin-sim list) [SDV_SCENARIO]
+  --doip-port P      DoIP TCP+UDP (default 13400)                  [SDV_DOIP_PORT]
+  --xcp-port P       XCP on UDP (default 5555)                     [SDV_XCP_PORT]
+  --http-port P      REST + WebSocket (default 8080)               [SDV_HTTP_PORT]
+  --web DIR          also serve static files (the web client)      [SDV_WEB]
+  --mqtt HOST:PORT   publish telemetry and answer diagnostics      [SDV_MQTT]
+  --can IFACE        send SecOC-protected CAN-FD frames, e.g. vcan0 [SDV_CAN]";
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let args: Vec<String> = env::args().skip(1).collect();
+    if args.iter().any(|a| a == "--help" || a == "-h") {
+        println!("{USAGE}");
+        return ExitCode::SUCCESS;
+    }
+    let bind = arg(&args, "--bind", "SDV_BIND").unwrap_or_else(|| "0.0.0.0".into());
+    let port = |n: &str, e: &str, d: u16| arg(&args, n, e).and_then(|s| s.parse().ok()).unwrap_or(d);
+    let seed = arg(&args, "--seed", "SDV_SEED").and_then(|s| s.parse().ok()).unwrap_or(1);
+    let factor = arg(&args, "--factor", "SDV_FACTOR").and_then(|s| s.parse().ok()).unwrap_or(1.0);
+    let hub = Hub::new(seed, factor);
+    if let Some(s) = arg(&args, "--scenario", "SDV_SCENARIO") {
+        if !hub.play(&s) {
+            eprintln!("unknown scenario {s}");
+            return ExitCode::FAILURE;
+        }
+    }
+    let (doip, xcp, http) = (port("--doip-port", "SDV_DOIP_PORT", 13400), port("--xcp-port", "SDV_XCP_PORT", 5555), port("--http-port", "SDV_HTTP_PORT", 8080));
+
+    macro_rules! bind {
+        ($what:expr, $e:expr) => {
+            match $e.await {
+                Ok(x) => x,
+                Err(e) => {
+                    eprintln!("cannot bind {}: {e}", $what);
+                    return ExitCode::FAILURE;
+                }
+            }
+        };
+    }
+    let doip_tcp = bind!(format!("DoIP TCP {bind}:{doip}"), TcpListener::bind((bind.as_str(), doip)));
+    let doip_udp = bind!(format!("DoIP UDP {bind}:{doip}"), UdpSocket::bind((bind.as_str(), doip)));
+    let xcp_udp = bind!(format!("XCP UDP {bind}:{xcp}"), UdpSocket::bind((bind.as_str(), xcp)));
+    let http_l = bind!(format!("HTTP {bind}:{http}"), TcpListener::bind((bind.as_str(), http)));
+
+    let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn({ let h = hub.clone(); async move { h.run().await; Ok(()) } });
+    tasks.spawn(net::serve_doip_tcp(hub.clone(), doip_tcp));
+    tasks.spawn(net::serve_doip_udp(doip_udp));
+    tasks.spawn(net::serve_xcp_udp(hub.clone(), xcp_udp));
+    tasks.spawn(net::serve_http(hub.clone(), http_l, arg(&args, "--web", "SDV_WEB").map(PathBuf::from)));
+    println!("sdv-gateway: DoIP {doip} (TCP+UDP), XCP/UDP {xcp}, HTTP+WS {http}, seed {seed}, {factor}x real time");
+    if let Some(m) = arg(&args, "--mqtt", "SDV_MQTT") {
+        let (h, p) = m.rsplit_once(':').map(|(h, p)| (h.to_string(), p.parse().unwrap_or(1883))).unwrap_or((m.clone(), 1883));
+        println!("sdv-gateway: MQTT {h}:{p}");
+        tasks.spawn(net::run_mqtt(hub.clone(), h, p));
+    }
+    if let Some(iface) = arg(&args, "--can", "SDV_CAN") {
+        match can::SocketCanBus::open(&iface) {
+            Ok(bus) => {
+                println!("sdv-gateway: CAN-FD on {iface}");
+                tasks.spawn(net::run_can_tx(hub.clone(), Box::new(bus)));
+            }
+            Err(e) => {
+                eprintln!("cannot open CAN interface {iface}: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+    match tasks.join_next().await {
+        Some(Ok(Err(e))) => eprintln!("transport stopped: {e}"),
+        Some(Err(e)) => eprintln!("task failed: {e}"),
+        _ => {}
+    }
+    ExitCode::FAILURE
+}

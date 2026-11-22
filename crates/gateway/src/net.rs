@@ -1,0 +1,360 @@
+//! Async transports. Each `serve_*` takes an already-bound socket so callers (and tests) choose the address, and
+//! returns only on an unrecoverable socket error.
+use crate::can::{self, Bus};
+use crate::doip::{self, Entity, Parsed, Session};
+use crate::hub::{Hub, HubDiag};
+use crate::secoc::{self, Tx};
+use crate::security::Attack;
+use crate::xcp;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Path, State};
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use futures_util::{SinkExt, StreamExt};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::io;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, UdpSocket};
+use twin_core::spec::VIN;
+use twin_sim::{Command, Scenario};
+
+// ---------- DoIP ----------
+
+pub async fn serve_doip_tcp(hub: Arc<Hub>, listener: TcpListener) -> io::Result<()> {
+    loop {
+        let (mut sock, _) = listener.accept().await?;
+        let hub = hub.clone();
+        tokio::spawn(async move {
+            let entity = Entity::default();
+            let mut session = Session::default();
+            let mut target = HubDiag(hub);
+            let mut buf: Vec<u8> = Vec::new();
+            let mut chunk = [0u8; 4096];
+            loop {
+                match sock.read(&mut chunk).await {
+                    Ok(0) | Err(_) => return,
+                    Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                }
+                loop {
+                    let (out, consumed) = match doip::parse(&buf) {
+                        Parsed::Incomplete => break,
+                        Parsed::Invalid(code) => (vec![doip::encode(doip::ptype::HEADER_NACK, &[code])], usize::MAX),
+                        Parsed::Frame { ptype, payload, consumed } => (session.handle(&entity, ptype, payload, &mut target), consumed),
+                    };
+                    for f in out {
+                        if sock.write_all(&f).await.is_err() {
+                            return;
+                        }
+                    }
+                    if consumed == usize::MAX {
+                        return; // invalid header: NACK sent, close the connection as ISO 13400 requires
+                    }
+                    buf.drain(..consumed);
+                }
+            }
+        });
+    }
+}
+
+pub async fn serve_doip_udp(sock: UdpSocket) -> io::Result<()> {
+    let entity = Entity::default();
+    let mut buf = [0u8; 1024];
+    // Announce at start-up so passive listeners learn the entity (a real entity sends three).
+    loop {
+        let (n, peer) = sock.recv_from(&mut buf).await?;
+        if let Parsed::Frame { ptype, payload, .. } = doip::parse(&buf[..n]) {
+            if let Some(r) = entity.handle_udp(ptype, payload) {
+                let _ = sock.send_to(&r, peer).await;
+            }
+        }
+    }
+}
+
+// ---------- XCP on UDP ----------
+
+pub async fn serve_xcp_udp(hub: Arc<Hub>, sock: UdpSocket) -> io::Result<()> {
+    let mut buf = [0u8; 2048];
+    let mut ctr: u16 = 0;
+    loop {
+        let (n, peer) = sock.recv_from(&mut buf).await?;
+        if let Some((_, pkt)) = xcp::parse_udp(&buf[..n]) {
+            if let Some(resp) = hub.xcp(pkt) {
+                ctr = ctr.wrapping_add(1);
+                let _ = sock.send_to(&xcp::frame_udp(ctr, &resp), peer).await;
+            }
+        }
+    }
+}
+
+// ---------- HTTP: REST + WebSocket + static files ----------
+
+pub fn router(hub: Arc<Hub>, static_dir: Option<std::path::PathBuf>) -> Router {
+    let api = Router::new()
+        .route("/status", get(status))
+        .route("/signals", get(|State(h): State<Arc<Hub>>| async move { Json(h.signals_json()) }))
+        .route("/snapshot", get(|State(h): State<Arc<Hub>>| async move { Json(h.snapshot()) }))
+        .route("/params", get(|State(h): State<Arc<Hub>>| async move { Json(h.params_json()) }))
+        .route("/params/{name}", put(put_param))
+        .route("/impact", get(|State(h): State<Arc<Hub>>| async move { Json(h.impact_json()) }))
+        .route("/dtcs", get(|State(h): State<Arc<Hub>>| async move { Json(json!(h.lock().sim.twin.dtcs)) }))
+        .route("/command", post(post_command))
+        .route("/uds", post(post_uds))
+        .route("/attack/{kind}", post(post_attack))
+        .route("/links/{id}", put(put_link))
+        .route("/scenarios", get(|| async { Json(json!(Scenario::builtin_names().iter().map(|n| {
+            let s = Scenario::builtin(n).unwrap();
+            json!({"name": s.name, "seconds": s.seconds, "description": s.description})
+        }).collect::<Vec<_>>())) }))
+        .route("/scenarios/{name}/run", post(run_scenario))
+        .route("/reset", post(|State(h): State<Arc<Hub>>| async move { h.reset(); Json(json!({"ok": true})) }))
+        .route("/recording", get(|State(h): State<Arc<Hub>>| async move { Json(h.recording()) }));
+    let mut app = Router::new().nest("/api/v1", api).route("/ws", get(ws_handler)).with_state(hub);
+    if let Some(dir) = static_dir {
+        app = app.fallback_service(tower_http::services::ServeDir::new(dir));
+    }
+    app.layer(tower_http::cors::CorsLayer::permissive())
+}
+
+pub async fn serve_http(hub: Arc<Hub>, listener: TcpListener, static_dir: Option<std::path::PathBuf>) -> io::Result<()> {
+    axum::serve(listener, router(hub, static_dir)).await
+}
+
+type Res = (StatusCode, Json<Value>);
+fn bad(msg: impl ToString) -> Res {
+    (StatusCode::BAD_REQUEST, Json(json!({"error": msg.to_string()})))
+}
+fn ok(v: Value) -> Res {
+    (StatusCode::OK, Json(v))
+}
+
+async fn status(State(h): State<Arc<Hub>>) -> Json<Value> {
+    let g = h.lock();
+    Json(json!({
+        "vin": VIN, "t": g.sim.time(), "tick": g.sim.tick, "factor": g.factor, "paused": g.paused,
+        "mode": g.sim.twin.mode, "scenario": g.scenario, "hash": format!("{:016x}", g.sim.twin.state_hash()),
+    }))
+}
+
+#[derive(Deserialize)]
+struct ParamBody {
+    value: f64,
+}
+
+async fn put_param(State(h): State<Arc<Hub>>, Path(name): Path<String>, Json(b): Json<ParamBody>) -> Res {
+    match h.command(Command::Param { name: name.clone(), value: b.value }) {
+        Ok(()) => ok(json!({"name": name, "value": b.value})),
+        Err(e) => bad(format!("{e:?}")),
+    }
+}
+
+async fn post_command(State(h): State<Arc<Hub>>, Json(c): Json<Command>) -> Res {
+    match h.command(c) {
+        Ok(()) => ok(json!({"ok": true})),
+        Err(e) => bad(format!("{e:?}")),
+    }
+}
+
+#[derive(Deserialize)]
+struct UdsBody {
+    ecu: String,
+    hex: String,
+}
+
+fn parse_hex(s: &str) -> Option<Vec<u8>> {
+    let c: String = s.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+    if c.len() % 2 != 0 || c.is_empty() {
+        return None;
+    }
+    (0..c.len()).step_by(2).map(|i| u8::from_str_radix(&c[i..i + 2], 16).ok()).collect()
+}
+fn to_hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02X}")).collect::<Vec<_>>().join(" ")
+}
+
+async fn post_uds(State(h): State<Arc<Hub>>, Json(b): Json<UdsBody>) -> Res {
+    let Some(q) = parse_hex(&b.hex) else { return bad("hex payload expected") };
+    if twin_core::spec::component(&b.ecu).is_none() {
+        return bad(format!("unknown ecu {}", b.ecu));
+    }
+    let (r, why) = h.uds_explained(&b.ecu, &q);
+    ok(json!({"request": to_hex(&q), "response": r.as_deref().map(to_hex), "meaning": why}))
+}
+
+async fn post_attack(State(h): State<Arc<Hub>>, Path(kind): Path<String>) -> Res {
+    let a = match kind.as_str() {
+        "spoof_torque" => Attack::SpoofTorque,
+        "replay_bms" => Attack::ReplayBms,
+        "discovery_flood" => Attack::DiscoveryFlood,
+        _ => return bad("kind must be spoof_torque, replay_bms or discovery_flood"),
+    };
+    ok(json!(h.attack(a)))
+}
+
+#[derive(Deserialize)]
+struct LinkBody {
+    on: bool,
+}
+async fn put_link(State(h): State<Arc<Hub>>, Path(id): Path<String>, Json(b): Json<LinkBody>) -> Res {
+    if h.set_link(&id, b.on) { ok(json!({"id": id, "on": b.on})) } else { bad(format!("unknown link {id}")) }
+}
+
+async fn run_scenario(State(h): State<Arc<Hub>>, Path(name): Path<String>) -> Res {
+    if h.play(&name) { ok(json!({"running": name})) } else { bad(format!("unknown scenario {name}")) }
+}
+
+async fn ws_handler(ws: WebSocketUpgrade, State(h): State<Arc<Hub>>) -> impl IntoResponse {
+    ws.on_upgrade(move |s| ws_session(s, h))
+}
+
+/// Control messages on the WebSocket, besides plain `twin_sim::Command`s.
+#[derive(Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+enum Ctl {
+    Pause { on: bool },
+    Factor { value: f64 },
+    Reset,
+    Scenario { name: String },
+    Uds { ecu: String, hex: String },
+    Attack { kind: String },
+    Link { id: String, on: bool },
+}
+
+async fn ws_session(socket: WebSocket, hub: Arc<Hub>) {
+    let (mut tx, mut rx) = socket.split();
+    let mut snaps = hub.subscribe();
+    let _ = tx.send(Message::Text(hub.snapshot().to_string().into())).await;
+    loop {
+        tokio::select! {
+            s = snaps.recv() => match s {
+                Ok(s) => { if tx.send(Message::Text(s.to_string().into())).await.is_err() { return; } }
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                Err(_) => return,
+            },
+            m = rx.next() => {
+                let Some(Ok(m)) = m else { return };
+                let Message::Text(t) = m else { continue };
+                let reply = if let Ok(c) = serde_json::from_str::<Command>(&t) {
+                    match hub.command(c) { Ok(()) => json!({"type": "ack"}), Err(e) => json!({"type": "error", "error": format!("{e:?}")}) }
+                } else if let Ok(c) = serde_json::from_str::<Ctl>(&t) {
+                    match c {
+                        Ctl::Pause { on } => { hub.set_paused(on); json!({"type": "ack"}) }
+                        Ctl::Factor { value } => { hub.set_factor(value); json!({"type": "ack"}) }
+                        Ctl::Reset => { hub.reset(); json!({"type": "ack"}) }
+                        Ctl::Scenario { name } => if hub.play(&name) { json!({"type": "ack"}) } else { json!({"type": "error", "error": "unknown scenario"}) },
+                        Ctl::Uds { ecu, hex } => match parse_hex(&hex) {
+                            Some(q) if twin_core::spec::component(&ecu).is_some() => {
+                                let (r, why) = hub.uds_explained(&ecu, &q);
+                                json!({"type": "uds", "ecu": ecu, "request": to_hex(&q), "response": r.as_deref().map(to_hex), "meaning": why})
+                            }
+                            _ => json!({"type": "error", "error": "bad ecu or hex"}),
+                        },
+                        Ctl::Attack { kind } => match kind.as_str() {
+                            "spoof_torque" => json!({"type": "attack", "outcome": hub.attack(Attack::SpoofTorque)}),
+                            "replay_bms" => json!({"type": "attack", "outcome": hub.attack(Attack::ReplayBms)}),
+                            "discovery_flood" => json!({"type": "attack", "outcome": hub.attack(Attack::DiscoveryFlood)}),
+                            _ => json!({"type": "error", "error": "unknown attack"}),
+                        },
+                        Ctl::Link { id, on } => json!({"type": "ack", "ok": hub.set_link(&id, on)}),
+                    }
+                } else {
+                    json!({"type": "error", "error": "unrecognised message"})
+                };
+                if tx.send(Message::Text(reply.to_string().into())).await.is_err() { return; }
+            }
+        }
+    }
+}
+
+// ---------- MQTT ----------
+
+/// Publishes telemetry to `vehicle/{VIN}/telemetry` and answers diagnostic requests posted to
+/// `vehicle/{VIN}/diag/req` as `{"id": "...", "ecu": "bms", "uds": "22 F1 90"}` on `.../diag/resp`.
+pub async fn run_mqtt(hub: Arc<Hub>, host: String, port: u16) -> io::Result<()> {
+    use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
+    let mut opts = MqttOptions::new("sdv-gateway", host, port);
+    opts.set_keep_alive(Duration::from_secs(10));
+    let (client, mut eventloop) = AsyncClient::new(opts, 64);
+    let req_topic = format!("vehicle/{VIN}/diag/req");
+    let resp_topic = format!("vehicle/{VIN}/diag/resp");
+    let tele_topic = format!("vehicle/{VIN}/telemetry");
+    let mut tele = hub.telemetry_stream();
+    let c2 = client.clone();
+    let tt = tele_topic.clone();
+    tokio::spawn(async move {
+        while let Some(v) = tele.recv().await {
+            let _ = c2.publish(&tt, QoS::AtLeastOnce, false, v.to_string()).await;
+        }
+    });
+    loop {
+        match eventloop.poll().await {
+            Ok(Event::Incoming(Packet::ConnAck(_))) => {
+                let _ = client.subscribe(&req_topic, QoS::AtLeastOnce).await;
+            }
+            Ok(Event::Incoming(Packet::Publish(p))) if p.topic == req_topic => {
+                let resp = match serde_json::from_slice::<Value>(&p.payload) {
+                    Ok(v) => {
+                        let id = v.get("id").cloned().unwrap_or(Value::Null);
+                        let ecu = v.get("ecu").and_then(Value::as_str).unwrap_or("");
+                        match (parse_hex(v.get("uds").and_then(Value::as_str).unwrap_or("")), twin_core::spec::component(ecu)) {
+                            (Some(q), Some(_)) => {
+                                let (r, why) = hub.uds_explained(ecu, &q);
+                                json!({"id": id, "ecu": ecu, "uds": r.as_deref().map(to_hex), "meaning": why})
+                            }
+                            _ => json!({"id": id, "error": "need ecu and hex uds"}),
+                        }
+                    }
+                    Err(_) => json!({"error": "request must be JSON"}),
+                };
+                let _ = client.publish(&resp_topic, QoS::AtLeastOnce, false, resp.to_string()).await;
+            }
+            Ok(_) => {}
+            Err(_) => tokio::time::sleep(Duration::from_secs(1)).await,
+        }
+    }
+}
+
+// ---------- CAN-FD ----------
+
+/// Sends every spec CAN message at its cycle time (virtual), SecOC protected, on the bus. Frames from the rear zone
+/// stop while the rear link fault is active, as on the real harness.
+pub async fn run_can_tx(hub: Arc<Hub>, mut bus: Box<dyn Bus>) -> io::Result<()> {
+    let spec = hub.spec.clone();
+    let mut tx: Vec<Tx> = spec.can_messages.iter().map(|m| Tx::new(m.id as u16, secoc::DEMO_KEY)).collect();
+    let mut next_ms: Vec<f64> = spec.can_messages.iter().map(|_| 0.0).collect();
+    let mut tick = tokio::time::interval(Duration::from_millis(5));
+    loop {
+        tick.tick().await;
+        let frames: Vec<(u32, Vec<u8>)> = {
+            let mut g = hub.lock();
+            let now_ms = g.sim.time() * 1000.0;
+            let mut out = Vec::new();
+            for (i, m) in spec.can_messages.iter().enumerate() {
+                if now_ms + 1e-9 < next_ms[i] {
+                    continue;
+                }
+                next_ms[i] = next_ms[i].max(now_ms - m.cycle_ms as f64) + m.cycle_ms as f64;
+                if g.sim.twin.f.link_r && m.link.starts_with("zcr-") {
+                    continue;
+                }
+                let pdu = can::encode(m, &g.sim.twin);
+                let protected = g.links.get(&m.link).map(|l| l.on).unwrap_or(true);
+                let wire = if protected { tx[i].protect(&pdu) } else { pdu };
+                if protected {
+                    if let Some(l) = g.links.get_mut(&m.link) {
+                        l.verified += 1;
+                    }
+                }
+                out.push((m.id, can::pad(wire)));
+            }
+            out
+        };
+        for (id, data) in frames {
+            bus.send(id, &data)?;
+        }
+    }
+}
