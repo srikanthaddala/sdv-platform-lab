@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SDV Platform Lab</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<pre id="boot" hidden></pre>
+<script>
+  // Debug aid: ?debug shows a boot log, including errors that stop the module from loading at all.
+  if (/[?&](debug|selftest)/.test(location.search)) {
+    const el = document.getElementById("boot"); el.hidden = false;
+    window.__dbg = (m) => { el.textContent += m + "\n"; };
+    window.addEventListener("error", (e) => window.__dbg("ERROR " + e.message));
+    window.addEventListener("unhandledrejection", (e) => window.__dbg("REJECTED " + (e.reason && e.reason.message || e.reason)));
+    window.__dbg("html loaded");
+    if (/[?&]shot/.test(location.search)) { // hold the load event so a headless screenshot waits for start-up (needs sdv-gateway --dev)
+      const f = document.createElement("iframe"); f.hidden = true; f.src = "/api/v1/dev/delay/3500"; document.body.append(f);
+    }
+  }
+</script>
+<header>
+  <div>
+    <h1>SDV Platform Lab</h1>
+    <div class="mut small" id="subtitle">Rust twin, same physics in the browser and on the backend</div>
+  </div>
+  <div class="ctl">
+    <select id="backend" aria-label="Simulation source">
+      <option value="local">Browser (WASM twin)</option>
+      <option value="gateway">Gateway (backend twin)</option>
+    </select>
+    <input id="gwurl" type="text" placeholder="http://localhost:8080" aria-label="Gateway URL" hidden>
+    <span class="tag" id="conn">local</span>
+    <button id="run" class="on" aria-pressed="true">Running</button>
+    <div class="seg" id="modes" role="group" aria-label="Drive mode">
+      <button data-m="cycle" class="on">Drive cycle</button><button data-m="launch">Launch</button><button data-m="manual">Manual</button><button data-m="charge">AC charging</button>
+    </div>
+    <select id="spd" aria-label="Simulation speed">
+      <option value="1">1×</option><option value="5" selected>5×</option><option value="20">20×</option><option value="100">100×</option>
+    </select>
+  </div>
+</header>
+
+<section class="work">
+  <div class="left">
+    <div class="kpis">
+      <div class="kpi"><b id="kv">0</b><span>km/h</span></div>
+      <div class="kpi"><b id="kp">0</b><span>battery kW</span></div>
+      <div class="kpi"><b id="ks">0</b><span>SOC %</span></div>
+      <div class="kpi"><b id="kt">0</b><span>cell max °C</span></div>
+      <div class="kpi lim"><b id="kl">—</b><span>active limiter</span></div>
+    </div>
+    <div class="manual" id="manual" hidden>
+      <label>Accel <input type="range" id="uthr" min="0" max="1" step="0.01" value="0.3"></label>
+      <label>Brake <input type="range" id="ubrk" min="0" max="1" step="0.01" value="0"></label>
+      <label>Steer <input type="range" id="ustr" min="-1" max="1" step="0.01" value="0"></label>
+    </div>
+    <div class="fig"><canvas id="scope" aria-label="Speed, battery power and cell temperature over the last 60 seconds"></canvas></div>
+    <div class="legend"><span><i style="background:var(--teal)"></i>Speed km/h</span><span><i style="background:var(--amb)"></i>Battery kW</span><span><i style="background:var(--bad)"></i>Cell max °C</span><span id="clock" class="mono"></span></div>
+    <h3>Faults</h3>
+    <div id="faults"></div>
+    <h3>Fault memory (DTCs)</h3>
+    <table class="stack"><thead><tr><th>DTC</th><th>ECU</th><th>Description</th><th>Status</th></tr></thead><tbody id="dtcb"></tbody></table>
+  </div>
+  <aside class="side">
+    <div class="card">
+      <h2>System impact of the current calibration</h2>
+      <div class="note">Recomputed from every parameter each time you change one. Δ is against factory defaults.</div>
+      <div class="imp" id="imp"></div>
+      <div class="row"><button class="sm" id="resetAll">Reset all parameters</button></div>
+    </div>
+    <div class="card">
+      <h2>Calibration (XCP characteristics)</h2>
+      <div id="params"></div>
+    </div>
+  </aside>
+</section>
+
+<nav class="tabs" id="tabs" role="tablist">
+  <button data-t="sig" class="on">Signals (VSS)</button><button data-t="diag">Diagnostics</button><button data-t="sec">Security</button><button data-t="gpu">Calibration sweep</button><button data-t="dev">Developer</button>
+</nav>
+
+<section class="band" id="t-sig">
+  <div class="scroll"><table><thead><tr><th>VSS path</th><th class="n">Value</th><th>ECU</th></tr></thead><tbody id="vssb"></tbody></table></div>
+</section>
+
+<section class="band" id="t-diag" hidden>
+  <div class="note" id="diagnote"></div>
+  <div class="row">
+    <select id="dtgt" aria-label="Target ECU"></select>
+  </div>
+  <div class="con" id="dcon" aria-live="polite"></div>
+  <form class="row" id="dform"><input type="text" id="din" class="mono" placeholder="UDS request in hex, e.g. 22 F1 90" autocomplete="off"><button>Send</button></form>
+  <div class="qb" id="dqb"></div>
+  <div class="note">Demo SecurityAccess key: key = seed XOR A5C3F00F.</div>
+</section>
+
+<section class="band" id="t-sec" hidden>
+  <div class="note" id="secnote"></div>
+  <div class="two">
+    <div class="scroll"><table><thead><tr><th>Link</th><th>PHY</th><th>Protection</th><th>On</th><th class="n">Verified</th><th class="n">Rejected</th></tr></thead><tbody id="secb"></tbody></table></div>
+    <div>
+      <h3 style="margin-top:0">Attack injection</h3>
+      <div class="qb">
+        <button class="sm" data-a="spoof_torque">Spoof torque request</button>
+        <button class="sm" data-a="replay_bms">Replay BMS frame</button>
+        <button class="sm" data-a="discovery_flood">SOME/IP-SD flood</button>
+      </div>
+      <div class="note" id="attackout">Switch a link's protection off, then attack it to see what MACsec, SecOC, rate limits and the IDS stop.</div>
+      <h3>Events</h3>
+      <div class="ids" id="ids"></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="t-gpu" hidden>
+  <div class="note">Each cell is a full launch simulation with two parameters varied, run by the same Rust code in WebAssembly. Click a cell to apply its values.</div>
+  <div class="row">
+    <select id="gx" aria-label="X axis"></select><select id="gy" aria-label="Y axis"></select>
+    <select id="gn" aria-label="Resolution"><option value="32">32 × 32</option><option value="64" selected>64 × 64</option><option value="128">128 × 128</option><option value="256">256 × 256</option></select>
+    <button id="grun">Run sweep</button>
+  </div>
+  <div class="fig tall"><canvas id="heat"></canvas></div>
+  <div class="note" id="ginfo">Not run yet.</div>
+</section>
+
+<section class="band" id="t-dev" hidden>
+  <div class="two">
+    <div>
+      <h3 style="margin-top:0">Backend endpoints</h3>
+      <div class="scroll"><table class="stack"><thead><tr><th>Interface</th><th>Standard</th><th>Default endpoint</th></tr></thead><tbody id="epb"></tbody></table></div>
+      <h3>Rust client examples</h3>
+      <div class="note">See <span class="mono">crates/gateway/examples/</span>: VSS subscribe, UDS over DoIP, XCP calibration, MQTT.</div>
+      <h3>Files</h3>
+      <div id="files"></div>
+    </div>
+    <div>
+      <h3 style="margin-top:0">A2L of the current calibration</h3>
+      <div class="note">Defaults and limits. Current values are in the table on the right.</div>
+      <pre id="a2l" class="tall">Loading…</pre>
+    </div>
+  </div>
+</section>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

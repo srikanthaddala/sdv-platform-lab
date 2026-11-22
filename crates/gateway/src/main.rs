@@ -16,6 +16,7 @@ const USAGE: &str = "sdv-gateway: the platform twin on real vehicle protocols
   --xcp-port P       XCP on UDP (default 5555)                     [SDV_XCP_PORT]
   --http-port P      REST + WebSocket (default 8080)               [SDV_HTTP_PORT]
   --web DIR          also serve static files (the web client)      [SDV_WEB]
+  --dev              development endpoints (for headless screenshots)
   --mqtt HOST:PORT   publish telemetry and answer diagnostics      [SDV_MQTT]
   --can IFACE        send SecOC-protected CAN-FD frames, e.g. vcan0 [SDV_CAN]
   --kuksa URL        publish VSS signals to a KUKSA databroker, e.g. http://127.0.0.1:55555 [SDV_KUKSA]";
@@ -61,7 +62,7 @@ async fn main() -> ExitCode {
     tasks.spawn(net::serve_doip_tcp(hub.clone(), doip_tcp));
     tasks.spawn(net::serve_doip_udp(doip_udp));
     tasks.spawn(net::serve_xcp_udp(hub.clone(), xcp_udp));
-    tasks.spawn(net::serve_http(hub.clone(), http_l, arg(&args, "--web", "SDV_WEB").map(PathBuf::from)));
+    tasks.spawn(net::serve_http(hub.clone(), http_l, arg(&args, "--web", "SDV_WEB").map(PathBuf::from), args.iter().any(|a| a == "--dev")));
     println!("sdv-gateway: DoIP {doip} (TCP+UDP), XCP/UDP {xcp}, HTTP+WS {http}, seed {seed}, {factor}x real time");
     if let Some(m) = arg(&args, "--mqtt", "SDV_MQTT") {
         let (h, p) = m.rsplit_once(':').map(|(h, p)| (h.to_string(), p.parse().unwrap_or(1883))).unwrap_or((m.clone(), 1883));

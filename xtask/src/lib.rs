@@ -121,3 +121,19 @@ pub fn spec_json(s: &Spec) -> Value {
     v["parameters"] = Value::Array(params);
     v
 }
+
+/// All generated artefacts as (file name, contents).
+pub fn generated_files(s: &Spec) -> Vec<(&'static str, String)> {
+    vec![
+        ("platform.a2l", a2l(s)),
+        ("platform.dbc", dbc(s)),
+        ("vss.json", serde_json::to_string_pretty(&vss_json(s)).unwrap()),
+        ("platform.json", serde_json::to_string_pretty(&spec_json(s)).unwrap()),
+    ]
+}
+
+/// The browser client reads the platform description from `web/platform.json` as well as from the wasm module.
+pub fn copy_platform_json(s: &Spec, web_dir: &std::path::Path) -> Result<(), String> {
+    std::fs::create_dir_all(web_dir).map_err(|e| e.to_string())?;
+    std::fs::write(web_dir.join("platform.json"), serde_json::to_string(&spec_json(s)).unwrap()).map_err(|e| e.to_string())
+}

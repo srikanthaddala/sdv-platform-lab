@@ -2,3 +2,6 @@ target/
 generated/
 *.trace.json
 compose/certs/
+web/pkg/
+web/generated/
+web/platform.json

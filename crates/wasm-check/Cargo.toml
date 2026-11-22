@@ -1,0 +1,15 @@
+[package]
+name = "wasm-check"
+description = "Plain C-ABI export of twin-core runs, executed in a wasm interpreter to prove native and wasm32 results are bit-identical."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+twin-core.workspace = true
+
+[dev-dependencies]
+wasmi = "2"

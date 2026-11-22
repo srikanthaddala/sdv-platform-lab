@@ -38,7 +38,7 @@ async fn lab(factor: f64) -> Lab {
     tokio::spawn(net::serve_doip_tcp(hub.clone(), doip_tcp_l));
     tokio::spawn(net::serve_doip_udp(doip_udp));
     tokio::spawn(net::serve_xcp_udp(hub.clone(), xcp));
-    tokio::spawn(net::serve_http(hub, http_l, None));
+    tokio::spawn(net::serve_http(hub, http_l, None, false));
     l
 }
 

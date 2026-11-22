@@ -93,7 +93,7 @@ pub async fn serve_xcp_udp(hub: Arc<Hub>, sock: UdpSocket) -> io::Result<()> {
 
 // ---------- HTTP: REST + WebSocket + static files ----------
 
-pub fn router(hub: Arc<Hub>, static_dir: Option<std::path::PathBuf>) -> Router {
+pub fn router(hub: Arc<Hub>, static_dir: Option<std::path::PathBuf>, dev: bool) -> Router {
     let api = Router::new()
         .route("/status", get(status))
         .route("/signals", get(|State(h): State<Arc<Hub>>| async move { Json(h.signals_json()) }))
@@ -113,6 +113,15 @@ pub fn router(hub: Arc<Hub>, static_dir: Option<std::path::PathBuf>) -> Router {
         .route("/scenarios/{name}/run", post(run_scenario))
         .route("/reset", post(|State(h): State<Arc<Hub>>| async move { h.reset(); Json(json!({"ok": true})) }))
         .route("/recording", get(|State(h): State<Arc<Hub>>| async move { Json(h.recording()) }));
+    let api = if dev {
+        // Development aid: an endpoint that answers after N ms, so a headless browser screenshot can wait for page start-up.
+        api.route("/dev/delay/{ms}", get(|Path(ms): Path<u64>| async move {
+            tokio::time::sleep(Duration::from_millis(ms.min(15_000))).await;
+            "ok"
+        }))
+    } else {
+        api
+    };
     let mut app = Router::new().nest("/api/v1", api).route("/ws", get(ws_handler)).with_state(hub);
     if let Some(dir) = static_dir {
         app = app.fallback_service(tower_http::services::ServeDir::new(dir));
@@ -120,8 +129,8 @@ pub fn router(hub: Arc<Hub>, static_dir: Option<std::path::PathBuf>) -> Router {
     app.layer(tower_http::cors::CorsLayer::permissive())
 }
 
-pub async fn serve_http(hub: Arc<Hub>, listener: TcpListener, static_dir: Option<std::path::PathBuf>) -> io::Result<()> {
-    axum::serve(listener, router(hub, static_dir)).await
+pub async fn serve_http(hub: Arc<Hub>, listener: TcpListener, static_dir: Option<std::path::PathBuf>, dev: bool) -> io::Result<()> {
+    axum::serve(listener, router(hub, static_dir, dev)).await
 }
 
 type Res = (StatusCode, Json<Value>);
