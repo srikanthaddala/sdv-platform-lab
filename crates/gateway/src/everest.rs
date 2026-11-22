@@ -15,11 +15,14 @@ pub struct Config {
     pub phases: u8,
     /// Smallest current change worth sending to the charger, in amperes.
     pub hysteresis_a: f64,
+    /// IEC 61851 minimum charging current. Below it the car pauses instead of drawing less: in the EVerest car
+    /// simulator a regulated draw of 0 A means "no limit", which is the opposite of what a hot pack wants.
+    pub min_current_a: f64,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { phases: 1, hysteresis_a: 0.5 }
+        Self { phases: 1, hysteresis_a: 0.5, min_current_a: 6.0 }
     }
 }
 
@@ -52,11 +55,11 @@ pub fn phase(state: &str) -> Phase {
     let s = state.trim().to_ascii_lowercase().replace([' ', '_', '-'], "");
     match s.as_str() {
         "charging" => Phase::Charging,
-        "chargingpausedev" | "chargingpausedevse" | "pausedev" | "pausedevse" | "suspended" => Phase::Paused,
-        "finished" | "finishedevse" | "finishedev" => Phase::Finished,
+        "chargingpausedev" | "chargingpausedevse" | "pausedev" | "pausedevse" | "suspended" | "carpaused" | "paused" => Phase::Paused,
+        "finished" | "finishedevse" | "finishedev" | "stoppingcharging" => Phase::Finished,
         "unplugged" | "available" | "disabled" | "idle" => Phase::Unplugged,
         "error" | "faulted" | "unavailable" => Phase::Faulted,
-        "preparing" | "authrequired" | "waitingforenergy" | "reserved" | "plugged" => Phase::Preparing,
+        "preparing" | "preparecharging" | "authrequired" | "waitforauth" | "waitingforenergy" | "reserved" | "plugged" => Phase::Preparing,
         _ => Phase::Preparing,
     }
 }
@@ -91,29 +94,51 @@ pub fn modify_script(current_a: f64, phases: u8) -> String {
     format!("draw_power_regulated {current_a:.1},{phases};sleep 36000")
 }
 
-/// Decides when to tell the charger about a new current, so MQTT is not flooded with sub-ampere changes.
+/// What the simulated EV should do next.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum EvAction {
+    Draw(f64),
+    Pause,
+}
+
+/// Decides when to tell the charger something new, so MQTT is not flooded with sub-ampere changes and the car
+/// never "draws less than the minimum": it pauses, and resumes once the minimum is allowed again.
 #[derive(Debug, Default)]
 pub struct CurrentGovernor {
     last_sent: Option<f64>,
+    paused: bool,
 }
 
 impl CurrentGovernor {
-    /// Returns the current to send, or `None` when the change is too small to matter.
-    pub fn update(&mut self, wanted_a: f64, cfg: &Config) -> Option<f64> {
-        let send = match self.last_sent {
-            None => true,
-            Some(prev) => (wanted_a - prev).abs() >= cfg.hysteresis_a || (wanted_a == 0.0) != (prev == 0.0),
-        };
+    pub fn update(&mut self, wanted_a: f64, cfg: &Config) -> Option<EvAction> {
+        if wanted_a < cfg.min_current_a {
+            if self.paused {
+                return None;
+            }
+            self.paused = true;
+            self.last_sent = None;
+            return Some(EvAction::Pause);
+        }
+        let send = self.paused || self.last_sent.map_or(true, |prev| (wanted_a - prev).abs() >= cfg.hysteresis_a);
         if send {
+            self.paused = false;
             self.last_sent = Some(wanted_a);
-            Some(wanted_a)
+            Some(EvAction::Draw(wanted_a))
         } else {
             None
         }
     }
-    pub fn reset(&mut self) {
-        self.last_sent = None;
+    pub fn paused(&self) -> bool {
+        self.paused
     }
+    pub fn reset(&mut self) {
+        *self = Self::default();
+    }
+}
+
+/// Script that makes the simulated EV pause the session (state "Car Paused").
+pub fn pause_script() -> String {
+    "pause;sleep 36000".to_string()
 }
 
 /// Topic helpers. The connector number is `1` in the demo.
@@ -169,6 +194,7 @@ pub async fn run_everest(hub: Arc<Hub>, host: String, port: u16, cfg: Config, co
     let mut sent_a = 0.0;
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     let mut connected = false;
+    let mut seen_any = false;
     loop {
         tokio::select! {
             ev = eventloop.poll() => match ev {
@@ -176,13 +202,13 @@ pub async fn run_everest(hub: Arc<Hub>, host: String, port: u16, cfg: Config, co
                     connected = true;
                     let _ = client.subscribe(topics::subscribe_all(), QoS::AtLeastOnce).await;
                 }
-                Ok(Event::Incoming(Packet::Publish(p))) => { apply_message(&mut view, &p.topic, &p.payload); }
+                Ok(Event::Incoming(Packet::Publish(p))) => { seen_any |= apply_message(&mut view, &p.topic, &p.payload).is_some(); }
                 Ok(_) => {}
                 Err(_) => { connected = false; tokio::time::sleep(Duration::from_secs(1)).await; }
             },
             _ = tick.tick() => {
                 let ph = phase(&view.state);
-                if autostart && !started && connected && matches!(ph, Phase::Unplugged | Phase::Preparing) && !view.state.is_empty() {
+                if autostart && !started && connected && matches!(ph, Phase::Unplugged | Phase::Preparing) && seen_any {
                     let _ = hub.command(Command::SetMode { mode: twin_core::Mode::Charge });
                     let _ = client.publish(topics::execute(&connector), QoS::AtLeastOnce, false, start_script(cfg_start_current(&view), cfg.phases)).await;
                     started = true;
@@ -193,13 +219,22 @@ pub async fn run_everest(hub: Arc<Hub>, host: String, port: u16, cfg: Config, co
                 // charger offer into the twin
                 let offer = offer_kw(&view, &cfg);
                 let _ = hub.command(Command::ChargerOffer { kw: offer });
-                // twin acceptance out to the charger
-                let (p_chg, limiter, soc) = { let g = hub.lock(); (g.sim.twin.s.p_chg, g.sim.twin.s.limiter, g.sim.twin.s.soc) };
+                // what the charger really delivers goes into the twin; what the BMS would accept decides the EV current
+                let in_session = matches!(ph, Phase::Charging | Phase::Paused);
+                let _ = hub.command(Command::ChargerDelivered { kw: if in_session { view.power_kw } else { None } });
+                let (p_chg, limiter, soc) = { let g = hub.lock(); (g.sim.twin.s.p_chg_max, g.sim.twin.s.limiter, g.sim.twin.s.soc) };
                 let want = ev_current_a(p_chg, &view, &cfg);
                 if started && matches!(ph, Phase::Charging | Phase::Paused) {
-                    if let Some(a) = gov.update(want, &cfg) {
-                        sent_a = a;
-                        let _ = client.publish(topics::modify(&connector), QoS::AtLeastOnce, false, modify_script(a, cfg.phases)).await;
+                    match gov.update(want, &cfg) {
+                        Some(EvAction::Draw(a)) => {
+                            sent_a = a;
+                            let _ = client.publish(topics::modify(&connector), QoS::AtLeastOnce, false, modify_script(a, cfg.phases)).await;
+                        }
+                        Some(EvAction::Pause) => {
+                            sent_a = 0.0;
+                            let _ = client.publish(topics::modify(&connector), QoS::AtLeastOnce, false, pause_script()).await;
+                        }
+                        None => {}
                     }
                 }
                 hub.set_external("everest", json!({

@@ -1,0 +1,37 @@
+# Firmware for the virtual ECUs that run in Renode (STM32H753, Cortex-M7). A standalone workspace on purpose:
+# it targets thumbv7em-none-eabihf and must not be built by `cargo test --workspace` on the host.
+[workspace]
+
+[package]
+name = "ecu-fw"
+description = "BMS ECU firmware and a plant stub for Renode hardware-in-the-loop tests."
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+
+[dependencies]
+cortex-m = { version = "0.7", features = ["critical-section-single-core"] }
+cortex-m-rt = "0.7"
+panic-halt = "1.0"
+stm32h7xx-hal = { version = "0.16", features = ["stm32h753", "rt", "can"] }
+fdcan = "0.2"
+bms-logic = { path = "../../crates/bms-logic" }
+secoc-core = { path = "../../crates/secoc-core" }
+
+[[bin]]
+name = "bms"
+path = "src/bin/bms.rs"
+test = false
+bench = false
+
+[[bin]]
+name = "plant_stub"
+path = "src/bin/plant_stub.rs"
+test = false
+bench = false
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = true

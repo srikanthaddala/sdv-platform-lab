@@ -1,0 +1,6 @@
+/* STM32H753: 2 MB flash, code and data in AXI SRAM. Matches Renode's nucleo_h753zi platform. */
+MEMORY
+{
+  FLASH : ORIGIN = 0x08000000, LENGTH = 2M
+  RAM   : ORIGIN = 0x24000000, LENGTH = 512K
+}

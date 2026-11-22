@@ -150,6 +150,10 @@ pub struct State {
     pub p_chg: f64,
     /// Power the charger (EVSE) currently offers, kW. `None` means unlimited, as in Phase 1.
     pub offer_kw: Option<f64>,
+    /// Power an external charger actually delivers, kW, when one is measured. The BMS never takes more than it accepts.
+    pub delivered_kw: Option<f64>,
+    /// Charge power the BMS would accept right now (limits applied), kW. Equals `p_chg` unless delivery is measured.
+    pub p_chg_max: f64,
     /// Limits set by an external BMS ECU (hardware-in-the-loop). When present they replace the built-in BMS logic,
     /// derating included: the firmware is responsible for it.
     pub bms_ext: Option<BmsExternal>,
@@ -169,7 +173,7 @@ impl Default for State {
         Self {
             t: 0.0, v: 0.0, soc: 0.82, soc_shown: 0.82, t_cell: 27.0, t_inv_f: 35.0, t_inv_r: 35.0, t_cool: 25.0,
             i: 0.0, v_pack: 0.0, p: 0.0, t_f: 0.0, t_r: 0.0, thr: 0.0, brk: 0.0, steer: 0.0, regen: 0.0, bar: 0.0,
-            odo: 0.0, wrot: 0.0, rpm: 0.0, limiter: Limiter::Idle, charging: false, p_chg: 0.0, offer_kw: None, bms_ext: None, spoof: 0.0,
+            odo: 0.0, wrot: 0.0, rpm: 0.0, limiter: Limiter::Idle, charging: false, p_chg: 0.0, offer_kw: None, delivered_kw: None, p_chg_max: 0.0, bms_ext: None, spoof: 0.0,
             replay: 0.0, flood: 0.0, hpc_load: 0.18, lp: 0, hold: 0.0,
         }
     }
@@ -514,11 +518,16 @@ impl Twin {
             } else {
                 Limiter::BmsIChgMax
             };
+            s.p_chg_max = pc;
+            if let Some(d) = s.delivered_kw {
+                pc = d.max(0.0).min(pc);
+            }
             s.p_chg = pc;
             pe = aux - pc * 0.93;
             p_chg_in = pc * 0.93;
         } else {
             s.p_chg = 0.0;
+            s.p_chg_max = 0.0;
         }
         s.p = pe;
         s.i = pe * 1000.0 / ocv;
