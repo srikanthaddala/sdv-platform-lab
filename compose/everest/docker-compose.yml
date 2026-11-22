@@ -2,6 +2,14 @@
 # The MQTT broker is published on 127.0.0.1:11883 so the ev-bridge can run on the host or in the compose network.
 # Pinned tag: everest-demo was last updated 2025-12, so pin rather than track `latest` (docs/decisions/0001).
 name: sdv-everest
+networks:
+  default:
+    name: everest-demo
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: 2001:db8:b::/64
+          gateway: 2001:db8:b::1
 services:
   mqtt-server:
     image: ghcr.io/everest/everest-demo/mqtt-server:${EVEREST_TAG:-2025.10.0-single-phase}

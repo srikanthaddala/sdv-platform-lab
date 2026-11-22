@@ -15,6 +15,7 @@ cortex-m-rt = "0.7"
 panic-halt = "1.0"
 stm32h7xx-hal = { version = "0.16", features = ["stm32h753", "rt", "can"] }
 fdcan = "0.2"
+nb = "1"
 bms-logic = { path = "../../crates/bms-logic" }
 secoc-core = { path = "../../crates/secoc-core" }
 
@@ -35,3 +36,7 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 debug = true
+
+[features]
+# The plant stub signs with a different key, to prove the ECU enforces SecOC.
+bad-key = []

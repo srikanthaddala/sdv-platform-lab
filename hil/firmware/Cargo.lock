@@ -185,6 +185,7 @@ dependencies = [
  "cortex-m",
  "cortex-m-rt",
  "fdcan",
+ "nb 1.1.0",
  "panic-halt",
  "secoc-core",
  "stm32h7xx-hal",

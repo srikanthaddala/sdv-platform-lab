@@ -5,3 +5,5 @@ compose/certs/
 web/pkg/
 web/generated/
 web/platform.json
+hil/firmware/target/
+hil/firmware/target-badkey/

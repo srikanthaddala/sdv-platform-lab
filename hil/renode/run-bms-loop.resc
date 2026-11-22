@@ -1,0 +1,4 @@
+# Runs bms-loop.resc for a fixed span of virtual time. Variables are passed on the command line by the caller.
+include @bms-loop.resc
+emulation RunFor "$run_seconds"
+quit

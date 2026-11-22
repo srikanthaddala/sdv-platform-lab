@@ -1,0 +1,18 @@
+# Two virtual STM32H753 boards on one CAN-FD bus: the BMS ECU firmware and a plant stub standing in for the twin.
+# Variables $bms_elf, $plant_elf, $log_dir and $run_seconds are set by the caller.
+using sysbus
+emulation CreateCANHub "canHub"
+
+mach create "bms"
+machine LoadPlatformDescription @platforms/boards/nucleo_h753zi.repl
+connector Connect sysbus.fdcan1 canHub
+sysbus.usart3 CreateFileBackend @$log_dir/bms.log true
+sysbus LoadELF @$bms_elf
+
+mach create "plant"
+machine LoadPlatformDescription @platforms/boards/nucleo_h753zi.repl
+connector Connect sysbus.fdcan1 canHub
+sysbus.usart3 CreateFileBackend @$log_dir/plant.log true
+sysbus LoadELF @$plant_elf
+
+emulation SetGlobalQuantum "0.00001"
