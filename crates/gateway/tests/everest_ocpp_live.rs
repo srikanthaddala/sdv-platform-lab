@@ -73,6 +73,8 @@ async fn an_iso15118_session_under_an_ocpp_csms_derates_when_the_twins_pack_over
     // SDV_PNC=1: Plug and Charge (stack started with PNC=1 ./setup.sh): the car pays with its contract certificate over
     // ISO TLS and no RFID token is presented. Otherwise external payment with the RFID token.
     let pnc = std::env::var("SDV_PNC").is_ok();
+    // SDV_ISO20=1: ISO 15118-20 AC (stack started with ISO20=1 ./setup.sh). That EVerest configuration has no OCPP module.
+    let iso20 = std::env::var("SDV_ISO20").is_ok();
     let cfg = Config { phases: 1, iso15118: true, auth_token: (!pnc).then(|| "DEADBEEF".into()), ..Config::default() };
     tokio::spawn(everest::run_everest(hub.clone(), host, port, cfg, "1".into(), true));
 
@@ -80,8 +82,14 @@ async fn an_iso15118_session_under_an_ocpp_csms_derates_when_the_twins_pack_over
     wait_until("charging above 2.5 kW", 120, || kw.lock().unwrap().last().is_some_and(|(_, k)| *k > 2.5)).await;
     let baseline = kw.lock().unwrap().iter().map(|(_, k)| *k).fold(0.0, f64::max);
     println!("baseline at the charger: {baseline:.2} kW; states so far: {:?}", states.lock().unwrap());
-    assert!((3.2..=3.9).contains(&baseline), "the OCPP profile offers 16 A on one phase (3.68 kW): {baseline}");
-    assert!(hub.lock().sim.twin.s.limiter.as_str() == "EVSE_OFFER");
+    if iso20 {
+        assert!((3.2..=7.6).contains(&baseline), "16 to 32 A on one phase: {baseline}");
+    } else {
+        assert!((3.2..=3.9).contains(&baseline), "the OCPP profile offers 16 A on one phase (3.68 kW): {baseline}");
+    }
+    if !iso20 {
+        assert!(hub.lock().sim.twin.s.limiter.as_str() == "EVSE_OFFER");
+    }
 
     hub.command(Cmd::Fault { key: "cell_hot".into(), on: true }).unwrap();
     let t0 = Instant::now();
@@ -91,6 +99,13 @@ async fn an_iso15118_session_under_an_ocpp_csms_derates_when_the_twins_pack_over
     wait_until("charger reads zero", 30, || kw.lock().unwrap().last().is_some_and(|(_, k)| *k < 0.3)).await;
     assert!(hub.lock().sim.twin.dtcs.iter().any(|d| d.code == "P0A7E" && d.active));
 
+    if iso20 {
+        let out = Command::new("docker").args(["exec", "sdv-ocpp-everest-1", "cat", "/tmp/everest.log"]).output().unwrap();
+        let ev = String::from_utf8_lossy(&out.stdout);
+        assert!(ev.contains("AcChargeLoopReq"), "ISO 15118-20 AC charge loop messages");
+        println!("ISO 15118-20: {} AcChargeLoop exchanges", ev.matches("AcChargeLoopReq").count());
+        return;
+    }
     // The OCPP backend saw the whole thing: it received transaction events from this charge station.
     let log = csms_log();
     assert!(log.contains("csId=cp001"), "the charge station is registered at the CSMS");
