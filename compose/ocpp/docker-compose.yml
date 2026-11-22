@@ -1,0 +1,78 @@
+# EVerest charger (ISO 15118-2 + OCPP 2.0.1, Security Profile 1) with a MaEVe CSMS, on one private network.
+# Nothing is published except two loopback ports: the charger's MQTT broker (for the gateway's bridge) and the CSMS
+# manager API (to register the charger).  Run ./setup.sh first: it fetches the pinned everest-demo files this needs.
+name: sdv-ocpp
+networks:
+  default:
+    enable_ipv6: true
+    ipam:
+      config:
+        - subnet: 2001:db8:7::/64
+          gateway: 2001:db8:7::1
+services:
+  # ---- MaEVe CSMS (OCPP 2.0.1 backend) ----
+  mqtt:
+    image: eclipse-mosquitto:2
+    volumes:
+      - ./vendor/everest-demo/maeve/config/mosquitto:/mosquitto/config:ro
+    user: "10000:10000"
+    healthcheck:
+      test: ["CMD-SHELL", "timeout 5 mosquitto_sub -t '$$SYS/#' -C 1 | grep -v Error || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 3
+  firestore:
+    image: google/cloud-sdk:522.0.0
+    platform: linux/amd64
+    command: ["gcloud", "emulators", "firestore", "start", "--host-port=0.0.0.0:8080"]
+  manager:
+    image: ghcr.io/everest/everest-demo/maeve-manager:2025.3.0-with-dt
+    depends_on:
+      mqtt: {condition: service_healthy}
+    environment:
+      ENVIRONMENT: dev
+      FIRESTORE_EMULATOR_HOST: firestore:8080
+    command: ["serve", "-c", "/config/config.toml"]
+    volumes:
+      - ./vendor/everest-demo/maeve/config/certificates:/certificates:ro
+      - ./vendor/everest-demo/maeve/config/manager:/config:ro
+    ports:
+      - "127.0.0.1:9410:9410"   # CSMS manager API (register charge stations and tokens)
+    healthcheck:
+      test: ["CMD", "/usr/bin/curl", "-s", "--fail", "http://localhost:9410/health"]
+      interval: 10s
+      timeout: 10s
+      retries: 3
+    user: "${UID:-1000}:${GID:-1000}"
+  gateway:
+    image: ghcr.io/everest/everest-demo/maeve-gateway:0.0.23
+    depends_on:
+      mqtt: {condition: service_healthy}
+      manager: {condition: service_healthy}
+    command: ["serve", "--ws-addr", ":9310", "--status-addr", ":9312", "--mqtt-addr", "mqtt://mqtt:1883", "--manager-api-addr", "http://manager:9410"]
+    healthcheck:
+      test: ["CMD", "/usr/bin/curl", "-s", "--fail", "http://localhost:9312/health"]
+      interval: 10s
+      timeout: 10s
+      retries: 3
+    user: "${UID:-1000}:${GID:-1000}"
+  # ---- EVerest charger (software in the loop) ----
+  mqtt-server:
+    image: ghcr.io/everest/everest-demo/mqtt-server:${EVEREST_TAG:-2025.10.0-single-phase}
+    ports:
+      - "127.0.0.1:11883:1883"
+    logging:
+      driver: none
+  everest:
+    image: ghcr.io/everest/everest-demo/manager:${EVEREST_TAG:-2025.10.0-single-phase}
+    depends_on: [mqtt-server]
+    environment:
+      - MQTT_SERVER_ADDRESS=mqtt-server
+    entrypoint: "tail -f /dev/null"
+    sysctls:
+      - net.ipv6.conf.all.disable_ipv6=0
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 2048mb

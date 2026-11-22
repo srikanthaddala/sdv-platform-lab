@@ -9,7 +9,7 @@ use serde::Serialize;
 
 pub const VOLTS: f64 = 230.0;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     /// 1 for the single-phase EVerest demo image, 3 for a three-phase one.
     pub phases: u8,
@@ -18,11 +18,15 @@ pub struct Config {
     /// IEC 61851 minimum charging current. Below it the car pauses instead of drawing less: in the EVerest car
     /// simulator a regulated draw of 0 A means "no limit", which is the opposite of what a hot pack wants.
     pub min_current_a: f64,
+    /// Drive the car through an ISO 15118-2 AC session (SLAC, V2G messages) instead of plain IEC 61851 signalling.
+    pub iso15118: bool,
+    /// RFID token to present when the charger waits for authorisation (needed when an OCPP backend is attached).
+    pub auth_token: Option<String>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { phases: 1, hysteresis_a: 0.5, min_current_a: 6.0 }
+        Self { phases: 1, hysteresis_a: 0.5, min_current_a: 6.0, iso15118: false, auth_token: None }
     }
 }
 
@@ -88,6 +92,28 @@ pub fn ev_current_a(twin_charge_kw: f64, view: &EvseView, cfg: &Config) -> f64 {
 pub fn start_script(current_a: f64, phases: u8) -> String {
     format!("sleep 1;iec_wait_pwr_ready;sleep 1;draw_power_regulated {current_a:.1},{phases};sleep 36000#unplug")
 }
+
+/// The same for an ISO 15118-2 AC session: SLAC pairing, a V2G session, then regulated current over the HLC link.
+pub fn start_script_iso(current_a: f64, phases: u8) -> String {
+    format!("sleep 1;iso_wait_slac_matched;iso_start_v2g_session ac,-1,-1;iso_wait_pwr_ready;iso_draw_power_regulated {current_a:.1},{phases};sleep 36000#iso_stop_charging;iso_wait_v2g_session_stopped;unplug")
+}
+
+/// Replace the running ISO 15118 draw command.
+pub fn modify_script_iso(current_a: f64, phases: u8) -> String {
+    format!("iso_draw_power_regulated {current_a:.1},{phases};sleep 36000")
+}
+
+/// Message that presents an RFID token to the charger's dummy token provider (what the demo UI's "swipe" does).
+pub fn token_message(token: &str, connector: u32) -> String {
+    serde_json::json!({
+        "id_token": {"value": token, "type": "ISO14443"},
+        "authorization_type": "RFID",
+        "prevalidated": false,
+        "connectors": [connector],
+    }).to_string()
+}
+
+pub const TOKEN_TOPIC: &str = "everest_api/dummy_token_provider/cmd/provide";
 
 /// Script that replaces the running draw command.
 pub fn modify_script(current_a: f64, phases: u8) -> String {
@@ -195,6 +221,7 @@ pub async fn run_everest(hub: Arc<Hub>, host: String, port: u16, cfg: Config, co
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     let mut connected = false;
     let mut seen_any = false;
+    let mut token_due = true;
     loop {
         tokio::select! {
             ev = eventloop.poll() => match ev {
@@ -210,11 +237,19 @@ pub async fn run_everest(hub: Arc<Hub>, host: String, port: u16, cfg: Config, co
                 let ph = phase(&view.state);
                 if autostart && !started && connected && matches!(ph, Phase::Unplugged | Phase::Preparing) && seen_any {
                     let _ = hub.command(Command::SetMode { mode: twin_core::Mode::Charge });
-                    let _ = client.publish(topics::execute(&connector), QoS::AtLeastOnce, false, start_script(cfg_start_current(&view), cfg.phases)).await;
+                    let _ = client.publish(topics::execute(&connector), QoS::AtLeastOnce, false, if cfg.iso15118 { start_script_iso(cfg_start_current(&view), cfg.phases) } else { start_script(cfg_start_current(&view), cfg.phases) }).await;
                     started = true;
                     gov.reset();
                 }
                 if ph == Phase::Unplugged && last_phase != Phase::Unplugged { started = false; }
+                if let Some(tok) = cfg.auth_token.as_deref() {
+                    if view.state.to_ascii_lowercase().contains("auth") && token_due {
+                        let _ = client.publish(TOKEN_TOPIC, QoS::AtLeastOnce, false, token_message(tok, 1)).await;
+                        token_due = false;
+                    } else if !view.state.to_ascii_lowercase().contains("auth") {
+                        token_due = true;
+                    }
+                }
                 last_phase = ph;
                 // charger offer into the twin
                 let offer = offer_kw(&view, &cfg);
@@ -228,7 +263,7 @@ pub async fn run_everest(hub: Arc<Hub>, host: String, port: u16, cfg: Config, co
                     match gov.update(want, &cfg) {
                         Some(EvAction::Draw(a)) => {
                             sent_a = a;
-                            let _ = client.publish(topics::modify(&connector), QoS::AtLeastOnce, false, modify_script(a, cfg.phases)).await;
+                            let _ = client.publish(topics::modify(&connector), QoS::AtLeastOnce, false, if cfg.iso15118 { modify_script_iso(a, cfg.phases) } else { modify_script(a, cfg.phases) }).await;
                         }
                         Some(EvAction::Pause) => {
                             sent_a = 0.0;

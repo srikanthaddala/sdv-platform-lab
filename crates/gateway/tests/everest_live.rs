@@ -69,7 +69,7 @@ async fn a_real_everest_session_derates_when_the_twins_pack_overheats() {
     hub.command(Command::SetSoc { soc: 0.3 }).unwrap();
     hub.command(Command::Param { name: "TMS_PUMP_DUTY".into(), value: 10.0 }).unwrap();
     tokio::spawn({ let h = hub.clone(); async move { h.run().await } });
-    tokio::spawn(everest::run_everest(hub.clone(), host, port, Config { phases: 1, hysteresis_a: 0.5, min_current_a: 6.0 }, "1".into(), true));
+    tokio::spawn(everest::run_everest(hub.clone(), host, port, Config { phases: 1, ..Config::default() }, "1".into(), true));
 
     // The charger starts delivering to the twin: the 32 A offer on one phase is 7.36 kW, below what the twin could take.
     wait_until("charger delivering more than 5 kW", 40, || meter.lock().unwrap().kw.last().is_some_and(|(_, k)| *k > 5.0)).await;

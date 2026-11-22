@@ -20,7 +20,7 @@ const USAGE: &str = "sdv-gateway: the platform twin on real vehicle protocols
   --mqtt HOST:PORT   publish telemetry and answer diagnostics      [SDV_MQTT]
   --can IFACE        send SecOC-protected CAN-FD frames, e.g. vcan0 [SDV_CAN]
   --kuksa URL        publish VSS signals to a KUKSA databroker, e.g. http://127.0.0.1:55555 [SDV_KUKSA]
-  --everest HOST:PORT  bridge to an EVerest charger (MQTT); --phases N [SDV_EVEREST]";
+  --everest HOST:PORT  bridge to an EVerest charger (MQTT); --phases N, --iso15118, --token RFID [SDV_EVEREST]";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -78,7 +78,12 @@ async fn main() -> ExitCode {
         let (h, p) = e.rsplit_once(':').map(|(h, p)| (h.to_string(), p.parse().unwrap_or(1883))).unwrap_or((e.clone(), 1883));
         let phases = arg(&args, "--phases", "SDV_PHASES").and_then(|s| s.parse().ok()).unwrap_or(1);
         println!("sdv-gateway: EVerest charger bridge {h}:{p}, {phases} phase(s) (run at --factor 1 so charger energy and the twin stay in step)");
-        let cfg = gateway::everest::Config { phases, ..Default::default() };
+        let cfg = gateway::everest::Config {
+            phases,
+            iso15118: args.iter().any(|a| a == "--iso15118"),
+            auth_token: arg(&args, "--token", "SDV_TOKEN"),
+            ..Default::default()
+        };
         tasks.spawn(gateway::everest::run_everest(hub.clone(), h, p, cfg, "1".into(), true));
     }
     if let Some(iface) = arg(&args, "--can", "SDV_CAN") {

@@ -1,0 +1,28 @@
+# The platform: the twin behind real vehicle protocols, a VSS broker and an MQTT broker.
+#   docker compose -f compose/docker-compose.yml up --build
+# Every port is published on loopback only. Browser client: http://127.0.0.1:8080
+name: sdv-lab
+services:
+  gateway:
+    build:
+      context: ..
+      dockerfile: compose/Dockerfile
+    command: ["--bind", "0.0.0.0", "--factor", "1", "--web", "/srv/web", "--mqtt", "mosquitto:1883", "--kuksa", "http://kuksa:55555"]
+    depends_on: [kuksa, mosquitto]
+    ports:
+      - "127.0.0.1:8080:8080"        # REST + WebSocket + web client
+      - "127.0.0.1:13400:13400"      # DoIP (TCP)
+      - "127.0.0.1:13400:13400/udp"  # DoIP vehicle identification
+      - "127.0.0.1:5555:5555/udp"    # XCP on UDP
+  kuksa:
+    image: ghcr.io/eclipse-kuksa/kuksa-databroker:0.7.2
+    command: ["--vss", "/vss.json", "--insecure"]
+    volumes:
+      - ../generated/vss.json:/vss.json:ro
+    ports:
+      - "127.0.0.1:55555:55555"
+  mosquitto:
+    image: eclipse-mosquitto:2
+    command: ["mosquitto", "-c", "/mosquitto-no-auth.conf"]
+    ports:
+      - "127.0.0.1:1883:1883"

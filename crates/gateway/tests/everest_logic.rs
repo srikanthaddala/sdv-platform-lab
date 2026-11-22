@@ -79,7 +79,7 @@ fn the_pause_script_matches_the_car_simulator() {
 /// current down, and a charger that offers less must cap the twin.
 #[test]
 fn closed_loop_with_an_ideal_charger_derates_when_the_pack_heats_up() {
-    let cfg = Config { phases: 3, hysteresis_a: 0.5, min_current_a: 6.0 };
+    let cfg = Config { phases: 3, ..Config::default() };
     let mut tw = Twin::new(1);
     tw.set_mode(Mode::Charge);
     tw.s.soc = 0.3;
@@ -125,7 +125,7 @@ fn closed_loop_with_an_ideal_charger_derates_when_the_pack_heats_up() {
 
 #[test]
 fn a_charger_that_offers_less_than_the_vehicle_could_take_caps_the_twin() {
-    let cfg = Config { phases: 1, hysteresis_a: 0.5, min_current_a: 6.0 };
+    let cfg = Config { phases: 1, ..Config::default() };
     let mut tw = Twin::new(1);
     tw.set_mode(Mode::Charge);
     tw.s.soc = 0.4;
@@ -137,4 +137,19 @@ fn a_charger_that_offers_less_than_the_vehicle_could_take_caps_the_twin() {
     assert!((tw.s.p_chg - 3.68).abs() < 1e-9);
     assert_eq!(tw.s.limiter.as_str(), "EVSE_OFFER");
     assert!((ev_current_a(tw.s.p_chg, &evse, &cfg) - 16.0).abs() < 0.05);
+}
+
+#[test]
+fn iso15118_and_ocpp_messages_match_the_demo() {
+    assert_eq!(
+        start_script_iso(16.0, 1),
+        "sleep 1;iso_wait_slac_matched;iso_start_v2g_session ac,-1,-1;iso_wait_pwr_ready;iso_draw_power_regulated 16.0,1;sleep 36000#iso_stop_charging;iso_wait_v2g_session_stopped;unplug"
+    );
+    assert_eq!(modify_script_iso(9.26, 1), "iso_draw_power_regulated 9.3,1;sleep 36000");
+    let t: serde_json::Value = serde_json::from_str(&token_message("DEADBEEF", 1)).unwrap();
+    assert_eq!(t["id_token"], serde_json::json!({"value": "DEADBEEF", "type": "ISO14443"}));
+    assert_eq!(t["authorization_type"], "RFID");
+    assert_eq!(t["connectors"], serde_json::json!([1]));
+    assert_eq!(TOKEN_TOPIC, "everest_api/dummy_token_provider/cmd/provide");
+    assert!(!Config::default().iso15118 && Config::default().auth_token.is_none());
 }

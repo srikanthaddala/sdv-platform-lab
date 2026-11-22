@@ -1,0 +1,20 @@
+# One virtual BMS ECU (STM32H753, Rust firmware) bridged to the host's vcan0, so the gateway's twin is the plant.
+# Fill in the three paths, then:  renode --disable-xwt --plain --console bms-vcan.resc
+# Needs vcan0 on the host:  sudo modprobe vcan && sudo ip link add dev vcan0 type vcan && sudo ip link set up vcan0
+using sysbus
+emulation CreateCANHub "canHub"
+
+mach create "bms"
+machine LoadPlatformDescription @RENODE_DIR/platforms/boards/nucleo_h753zi.repl
+# Renode's H7 SYSCFG model lacks the I/O compensation cell READY bit that the HAL waits for.
+sysbus SetHookAfterPeripheralRead syscfg "if offset == 0x20: value = value | 0x100"
+connector Connect sysbus.fdcan1 canHub
+sysbus.usart3 CreateFileBackend @LOG_FILE true
+sysbus LoadELF @BMS_ELF
+
+# Bridge the CAN hub to the host: frames sent by the gateway on vcan0 reach the ECU and its answers go back out.
+machine CreateSocketCANBridge "socketcan"
+connector Connect socketcan canHub
+
+emulation SetGlobalQuantum "0.0005"
+start

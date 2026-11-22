@@ -7,3 +7,4 @@ web/generated/
 web/platform.json
 hil/firmware/target/
 hil/firmware/target-badkey/
+compose/ocpp/vendor/
