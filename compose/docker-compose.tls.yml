@@ -8,7 +8,7 @@ services:
     command: ["--bind", "0.0.0.0", "--factor", "1", "--web", "/srv/web",
               "--tls-cert", "/certs/server.pem", "--tls-key", "/certs/server.key", "--tls-client-ca", "/certs/ca.pem",
               "--mqtt", "mosquitto:8883", "--mqtt-ca", "/certs/ca.pem", "--mqtt-cert", "/certs/gateway.pem", "--mqtt-key", "/certs/gateway.key",
-              "--kuksa", "https://kuksa:55555", "--kuksa-ca", "/certs/ca.pem"]
+              "--kuksa", "https://kuksa:55555", "--kuksa-ca", "/certs/ca.pem", "--someip", "--someip-advertise", "127.0.0.1"]
     volumes:
       - ../generated/certs:/certs:ro
     ports:

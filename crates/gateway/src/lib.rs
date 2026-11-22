@@ -9,6 +9,7 @@ pub mod kuksa;
 pub mod net;
 pub mod secoc;
 pub mod security;
+pub mod someip;
 pub mod tls;
 pub mod uds;
 pub mod xcp;

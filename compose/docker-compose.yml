@@ -7,13 +7,15 @@ services:
     build:
       context: ..
       dockerfile: compose/Dockerfile
-    command: ["--bind", "0.0.0.0", "--factor", "1", "--web", "/srv/web", "--mqtt", "mosquitto:1883", "--kuksa", "http://kuksa:55555"]
+    command: ["--bind", "0.0.0.0", "--factor", "1", "--web", "/srv/web", "--mqtt", "mosquitto:1883", "--kuksa", "http://kuksa:55555", "--someip", "--someip-advertise", "127.0.0.1"]
     depends_on: [kuksa, mosquitto]
     ports:
       - "127.0.0.1:8080:8080"        # REST + WebSocket + web client
       - "127.0.0.1:13400:13400"      # DoIP (TCP)
       - "127.0.0.1:13400:13400/udp"  # DoIP vehicle identification
       - "127.0.0.1:5555:5555/udp"    # XCP on UDP
+      - "127.0.0.1:30509:30509/udp"  # SOME/IP services
+      - "127.0.0.1:30490:30490/udp"  # SOME/IP-SD (send Find/Subscribe here; offers go to the multicast group inside Docker)
   kuksa:
     image: ghcr.io/eclipse-kuksa/kuksa-databroker:0.7.2
     command: ["--vss", "/vss.json", "--insecure"]

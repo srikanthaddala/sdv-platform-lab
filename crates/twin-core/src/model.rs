@@ -159,6 +159,8 @@ pub struct State {
     pub bms_ext: Option<BmsExternal>,
     /// Seconds of spoofed torque request still being accepted (attack effect).
     pub spoof: f64,
+    /// Rear torque a spoofed request asks for, Nm (Phase 1 always used 300).
+    pub spoof_nm: f64,
     /// Seconds of replayed BMS status still being accepted (attack effect).
     pub replay: f64,
     /// Seconds of SOME/IP-SD flood still saturating the HPC (attack effect).
@@ -173,7 +175,7 @@ impl Default for State {
         Self {
             t: 0.0, v: 0.0, soc: 0.82, soc_shown: 0.82, t_cell: 27.0, t_inv_f: 35.0, t_inv_r: 35.0, t_cool: 25.0,
             i: 0.0, v_pack: 0.0, p: 0.0, t_f: 0.0, t_r: 0.0, thr: 0.0, brk: 0.0, steer: 0.0, regen: 0.0, bar: 0.0,
-            odo: 0.0, wrot: 0.0, rpm: 0.0, limiter: Limiter::Idle, charging: false, p_chg: 0.0, offer_kw: None, delivered_kw: None, p_chg_max: 0.0, bms_ext: None, spoof: 0.0,
+            odo: 0.0, wrot: 0.0, rpm: 0.0, limiter: Limiter::Idle, charging: false, p_chg: 0.0, offer_kw: None, delivered_kw: None, p_chg_max: 0.0, bms_ext: None, spoof: 0.0, spoof_nm: 300.0,
             replay: 0.0, flood: 0.0, hpc_load: 0.18, lp: 0, hold: 0.0,
         }
     }
@@ -277,6 +279,12 @@ impl Twin {
     /// caller (gateway/sim), as it is in the Phase 1 lab.
     pub fn inject_spoofed_torque(&mut self) {
         self.s.spoof = 1.5;
+        self.s.spoof_nm = 300.0;
+    }
+    /// A spoofed rear torque request of `nm`, held for 1.5 s as in the Phase 1 lab.
+    pub fn inject_torque_request(&mut self, nm: f64) {
+        self.s.spoof = 1.5;
+        self.s.spoof_nm = nm.clamp(0.0, 1000.0);
     }
     pub fn inject_replayed_soc(&mut self) {
         self.s.replay = 4.0;
@@ -440,7 +448,7 @@ impl Twin {
         }
         if s.spoof > 0.0 {
             s.spoof -= dt;
-            t_r = t_r.max(300.0);
+            t_r = t_r.max(s.spoof_nm);
         }
         let mut f_tr = (t_f + t_r) * gr / rw;
         if f_tr > TRACTION_MU * m * g {

@@ -26,6 +26,8 @@ pub enum Command {
     BmsLimits { dis_a: f64, chg_a: f64 },
     BmsRelease,
     AttackSpoofTorque,
+    /// A rear torque request that arrived from the network and was accepted (real packet, not a simulated attack).
+    InjectedTorque { nm: f64 },
     AttackReplaySoc,
     AttackDiscoveryFlood,
 }
@@ -61,6 +63,7 @@ pub fn apply(tw: &mut Twin, c: &Command) -> Result<(), CommandError> {
         Command::BmsLimits { dis_a, chg_a } => tw.s.bms_ext = Some(twin_core::BmsExternal { i_dis_max_a: *dis_a, i_chg_max_a: *chg_a }),
         Command::BmsRelease => tw.s.bms_ext = None,
         Command::AttackSpoofTorque => tw.inject_spoofed_torque(),
+        Command::InjectedTorque { nm } => tw.inject_torque_request(*nm),
         Command::AttackReplaySoc => tw.inject_replayed_soc(),
         Command::AttackDiscoveryFlood => tw.inject_discovery_flood(),
     }

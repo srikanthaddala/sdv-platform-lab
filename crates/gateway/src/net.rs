@@ -446,3 +446,57 @@ pub async fn run_can_rx(hub: Arc<Hub>, mut bus: Box<dyn can::BusRx>) -> io::Resu
     .await
     .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?
 }
+
+// ---------- SOME/IP + SOME/IP-SD ----------
+
+/// Serve the spec's SOME/IP services. `data` is the service port, `sd` the discovery port; offers go to `sd_target`
+/// (the SD multicast group normally) once a second; `me` is the endpoint advertised in offers.
+pub async fn serve_someip(hub: Arc<Hub>, data: UdpSocket, sd: UdpSocket, sd_target: std::net::SocketAddr, me: std::net::SocketAddr) -> io::Result<()> {
+    use crate::someip::{limits, Server};
+    let mut srv = Server::new(hub.spec.someip.clone(), me);
+    let link = hub.spec.someip.link.clone();
+    let (mut b1, mut b2) = ([0u8; 2048], [0u8; 2048]);
+    let mut tick = tokio::time::interval(Duration::from_millis(10));
+    let mut last_offer = std::time::Instant::now() - Duration::from_secs(2);
+    let t0 = std::time::Instant::now();
+    let wall_ms = move || t0.elapsed().as_secs_f64() * 1000.0;
+    let apply = |hub: &Hub, o: crate::someip::Outcome| -> Vec<(std::net::SocketAddr, Vec<u8>)> {
+        let mut g = hub.lock();
+        for c in o.commands {
+            let _ = g.sim.command(c);
+        }
+        for (sev, msg) in o.events {
+            g.sim.twin.event(sev, msg);
+        }
+        if let Some(l) = g.links.get_mut(&link) {
+            l.rejected += o.rejected;
+            l.verified += o.accepted;
+        }
+        o.replies
+    };
+    loop {
+        tokio::select! {
+            r = data.recv_from(&mut b1) => {
+                let (n, from) = r?;
+                let (protected, now_ids) = { let g = hub.lock(); (g.links.get(&link).map(|l| l.on).unwrap_or(true), limits(&g.sim.twin).1) };
+                let o = srv.on_request(from, &b1[..n], protected, now_ids);
+                for (to, m) in apply(&hub, o) { let _ = data.send_to(&m, to).await; }
+            }
+            r = sd.recv_from(&mut b2) => {
+                let (n, from) = r?;
+                let rate = { let g = hub.lock(); limits(&g.sim.twin).0 };
+                let o = srv.on_sd(from, &b2[..n], wall_ms(), rate);
+                for (to, m) in apply(&hub, o) { let _ = sd.send_to(&m, to).await; }
+            }
+            _ = tick.tick() => {
+                if last_offer.elapsed() >= Duration::from_secs(1) {
+                    last_offer = std::time::Instant::now();
+                    let _ = sd.send_to(&srv.offer(), sd_target).await;
+                    hub.set_external("someip", serde_json::json!({"subscribers": srv.subscriber_count(), "port": me.port()}));
+                }
+                let due = { let g = hub.lock(); srv.events_due(&g.sim.twin, g.sim.time() * 1000.0, wall_ms()) };
+                for (to, m) in due { let _ = data.send_to(&m, to).await; }
+            }
+        }
+    }
+}

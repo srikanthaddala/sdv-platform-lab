@@ -16,6 +16,7 @@ impl Twin {
         Some(match source {
             "speed_kmh" => Signal::Float(s.v * 3.6),
             "odo_km" => Signal::Float(s.odo / 1000.0),
+            "odo_m" => Signal::Float(s.odo),
             "throttle_pct" => Signal::Float(s.thr * 100.0),
             "limiter" => Signal::Text(s.limiter.as_str().to_string()),
             "soc_shown_pct" => Signal::Float(s.soc_shown * 100.0),

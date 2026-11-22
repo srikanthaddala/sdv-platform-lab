@@ -15,6 +15,44 @@ pub struct Spec {
     pub drive_cycle: Vec<(f64, f64)>,
     pub can_messages: Vec<CanMessage>,
     pub dids: Vec<Did>,
+    pub someip: SomeIp,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SomeIp {
+    pub port: u16,
+    pub sd_port: u16,
+    pub sd_multicast: String,
+    pub link: String,
+    pub services: Vec<SomeIpService>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SomeIpService {
+    pub id: u16,
+    pub name: String,
+    pub eventgroup: u16,
+    #[serde(default)]
+    pub events: Vec<SomeIpEvent>,
+    #[serde(default)]
+    pub methods: Vec<SomeIpMethod>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SomeIpEvent {
+    pub id: u16,
+    pub name: String,
+    pub cycle_ms: u32,
+    pub fields: Vec<CanSignal>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SomeIpMethod {
+    pub id: u16,
+    pub name: String,
+    #[serde(default)]
+    pub secoc: bool,
+    pub fields: Vec<CanSignal>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

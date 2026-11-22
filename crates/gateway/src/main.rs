@@ -21,6 +21,8 @@ const USAGE: &str = "sdv-gateway: the platform twin on real vehicle protocols
   --can IFACE        send SecOC-protected CAN-FD frames, e.g. vcan0 [SDV_CAN]
   --kuksa URL        publish VSS signals to a KUKSA databroker, e.g. http://127.0.0.1:55555 [SDV_KUKSA]
   --everest HOST:PORT  bridge to an EVerest charger (MQTT); --phases N, --iso15118, --token RFID [SDV_EVEREST]
+  --someip           SOME/IP services on UDP 30509 and SOME/IP-SD on 30490 (offers to 224.244.224.245;
+                     --someip-sd-target ADDR:PORT and --someip-advertise IP override)
 
 TLS (PEM files; `cargo run -p xtask -- certs` makes a test PKI in generated/certs):
   --tls-cert F --tls-key F      enable DoIP over TLS (ISO 13400-2) on --doip-tls-port (default 3496)
@@ -131,6 +133,17 @@ async fn main() -> ExitCode {
             ..Default::default()
         };
         tasks.spawn(gateway::everest::run_everest(hub.clone(), h, p, cfg, "1".into(), true));
+    }
+    if args.iter().any(|a| a == "--someip") || env::var("SDV_SOMEIP").is_ok() {
+        let sp = hub.spec.someip.clone();
+        let data = bind!(format!("SOME/IP UDP {bind}:{}", sp.port), UdpSocket::bind((bind.as_str(), sp.port)));
+        let sd = bind!(format!("SOME/IP-SD UDP {bind}:{}", sp.sd_port), UdpSocket::bind((bind.as_str(), sp.sd_port)));
+        let group: std::net::Ipv4Addr = sp.sd_multicast.parse().expect("multicast group in spec");
+        let _ = sd.join_multicast_v4(group, std::net::Ipv4Addr::UNSPECIFIED);
+        let target: std::net::SocketAddr = arg(&args, "--someip-sd-target", "SDV_SOMEIP_SD_TARGET").and_then(|s| s.parse().ok()).unwrap_or((group, sp.sd_port).into());
+        let adv: std::net::IpAddr = arg(&args, "--someip-advertise", "SDV_SOMEIP_ADVERTISE").and_then(|s| s.parse().ok()).unwrap_or_else(|| if bind == "0.0.0.0" { std::net::Ipv4Addr::LOCALHOST.into() } else { bind.parse().unwrap_or(std::net::Ipv4Addr::LOCALHOST.into()) });
+        println!("sdv-gateway: SOME/IP on {}, SOME/IP-SD on {} (offers to {target})", sp.port, sp.sd_port);
+        tasks.spawn(net::serve_someip(hub.clone(), data, sd, target, (adv, sp.port).into()));
     }
     if let Some(iface) = arg(&args, "--can", "SDV_CAN") {
         match can::SocketCanBus::open(&iface) {

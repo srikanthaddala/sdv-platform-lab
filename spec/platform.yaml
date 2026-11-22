@@ -249,3 +249,64 @@ dids:
   - {ecu: vcu,  did: 0x4301, name: Vehicle speed,  source: speed_kmh,        scale: 100, offset: 0,  unit: km/h}
   - {ecu: obc,  did: 0x4401, name: Charge power,   source: charge_kw,        scale: 100, offset: 0,  unit: kW}
   - {ecu: tms,  did: 0x4501, name: Coolant temp,   source: coolant_c,        scale: 10,  offset: 40, unit: degC}
+
+# SOME/IP services the gateway offers on Ethernet (AUTOSAR SOME/IP over UDP, SOME/IP-SD for discovery).
+# Fields use the CAN signal layout (big-endian, raw = (value - offset) / factor). Events go to subscribers at cycle_ms.
+# `secoc: true` on a method means a SecOC tag (8-bit freshness, 24-bit CMAC) must follow the payload while the link's
+# protection is on, as AUTOSAR SecOC does for Ethernet PDUs; the lab uses it to stand in for MACsec on this link.
+someip:
+  port: 30509
+  sd_port: 30490
+  sd_multicast: 224.244.224.245
+  link: gw-zcr
+  services:
+    - id: 0x1101
+      name: BatteryStatus
+      eventgroup: 1
+      events:
+        - id: 0x8001
+          name: Status
+          cycle_ms: 100
+          fields:
+            - {name: Soc,         start_byte: 0, bytes: 2, signed: false, factor: 0.01, offset: 0,   unit: "%",  source: soc_shown_pct}
+            - {name: PackVoltage, start_byte: 2, bytes: 2, signed: false, factor: 0.1,  offset: 0,   unit: V,    source: pack_v}
+            - {name: PackCurrent, start_byte: 4, bytes: 2, signed: true,  factor: 0.1,  offset: 0,   unit: A,    source: pack_a}
+            - {name: CellMaxTemp, start_byte: 6, bytes: 2, signed: false, factor: 0.1,  offset: -40, unit: degC, source: cell_max_c}
+    - id: 0x1202
+      name: MotorStatus
+      eventgroup: 1
+      events:
+        - id: 0x8001
+          name: Front
+          cycle_ms: 100
+          fields:
+            - {name: Speed,        start_byte: 0, bytes: 2, signed: false, factor: 1,   offset: 0,   unit: rpm,  source: motor_rpm}
+            - {name: Torque,       start_byte: 2, bytes: 2, signed: true,  factor: 0.1, offset: 0,   unit: Nm,   source: torque_front_nm}
+            - {name: InverterTemp, start_byte: 4, bytes: 2, signed: false, factor: 0.1, offset: -40, unit: degC, source: inverter_front_c}
+        - id: 0x8002
+          name: Rear
+          cycle_ms: 100
+          fields:
+            - {name: Speed,        start_byte: 0, bytes: 2, signed: false, factor: 1,   offset: 0,   unit: rpm,  source: motor_rpm}
+            - {name: Torque,       start_byte: 2, bytes: 2, signed: true,  factor: 0.1, offset: 0,   unit: Nm,   source: torque_rear_nm}
+            - {name: InverterTemp, start_byte: 4, bytes: 2, signed: false, factor: 0.1, offset: -40, unit: degC, source: inverter_rear_c}
+    - id: 0x1701
+      name: VehicleDynamics
+      eventgroup: 1
+      events:
+        - id: 0x8001
+          name: Motion
+          cycle_ms: 100
+          fields:
+            - {name: Speed,    start_byte: 0, bytes: 2, signed: false, factor: 0.01, offset: 0, unit: km/h, source: speed_kmh}
+            - {name: Odometer, start_byte: 2, bytes: 4, signed: false, factor: 1,    offset: 0, unit: m,    source: odo_m}
+    - id: 0x1201
+      name: TractionTorque
+      eventgroup: 1
+      methods:
+        - id: 0x0001
+          name: Set
+          secoc: true
+          fields:
+            - {name: TorqueFront, start_byte: 0, bytes: 2, signed: true, factor: 0.1, offset: 0, unit: Nm, sink: torque_front_request}
+            - {name: TorqueRear,  start_byte: 2, bytes: 2, signed: true, factor: 0.1, offset: 0, unit: Nm, sink: torque_rear_request}
