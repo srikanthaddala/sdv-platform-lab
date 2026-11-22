@@ -1,0 +1,17 @@
+[package]
+name = "twin-core"
+description = "Deterministic EV skateboard physics. No I/O, no clock; builds for native and wasm32."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+
+[build-dependencies]
+serde.workspace = true
+spec-model = { path = "../spec-model" }
+
+[dev-dependencies]
+serde_json.workspace = true
+boa_engine = "0.22"

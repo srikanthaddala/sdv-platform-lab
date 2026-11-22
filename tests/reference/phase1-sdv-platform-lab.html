@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SDV Platform Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: clinical engineering workbench, calm and exact, like a test-bench tool engineers keep open all day.
+   IDEA: a virtual vehicle bench: the bare EV skateboard on the bench, its E/E network live beside it.
+   PICTURE: the platform itself (3D or 2D topology), clickable, packets travelling the harness.
+   COLOUR and TYPE: white / deep night ground, ink, one deep teal for Ethernet + selection, amber for CAN-FD, red only for faults. Inter, JetBrains Mono for frames.
+   LAYOUT: bench (picture) left with KPIs, inspector + system impact right; tool tabs below at full width. */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0d1416);--ink:light-dark(#14161a,#e6eef0);--mut:light-dark(#5a6470,#8ea0a5);
+--rule:light-dark(#e1e6ea,#1f2d31);--panel:light-dark(#f4f7f8,#111c1f);--teal:light-dark(#0b5d63,#4fb6bb);
+--tealbg:light-dark(#e3f1f1,#123236);--amb:light-dark(#a65d00,#f0a54b);--bad:light-dark(#b42318,#ff7d6e);--ok:light-dark(#11744a,#52c58e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1{font-size:24px;line-height:1.1;margin:0;font-weight:700;letter-spacing:-.01em}
+h2{font-size:18px;margin:0 0 4px;font-weight:600}
+h3{font-size:14px;margin:16px 0 6px;font-weight:600}
+.mono,code,pre,td.m{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:12.5px}
+.mut{color:var(--mut)}.ok{color:var(--ok)}.bad{color:var(--bad)}.amb{color:var(--amb)}
+header{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;padding:14px max(3vw,14px);border-bottom:1px solid var(--rule)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,select,input[type=text]{font:inherit;font-size:14px;min-height:40px;border-radius:8px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);padding:0 12px}
+button{cursor:pointer;font-weight:500}button:hover{border-color:var(--teal)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+button.on,.seg button.on{background:var(--teal);color:var(--bg);border-color:var(--teal)}
+button.sm{min-height:34px;font-size:13px;padding:0 10px}
+.seg{display:inline-flex;border:1px solid var(--rule);border-radius:9px;overflow:hidden}
+.seg button{border:0;border-radius:0;min-height:38px}
+.work{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:0;border-bottom:1px solid var(--rule)}
+.bench{position:relative;min-height:520px;border-right:1px solid var(--rule);background:var(--panel)}
+.bench>canvas,.bench>svg{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.kpis{position:absolute;left:12px;top:12px;right:12px;display:flex;flex-wrap:wrap;gap:8px;pointer-events:none}
+.kpi{background:color-mix(in srgb,var(--bg) 88%,transparent);border:1px solid var(--rule);border-radius:10px;padding:6px 12px;min-width:92px}
+.kpi b{display:block;font-size:22px;line-height:1.1;font-variant-numeric:tabular-nums;white-space:nowrap}
+.kpi span{font-size:12px;color:var(--mut)}
+.kpi.lim{min-width:170px}.kpi.lim b{font-size:15px;padding-top:4px}
+.viewsw{position:absolute;right:12px;bottom:12px}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12px;padding:3px 8px;border-radius:6px;display:none;white-space:nowrap}
+.manual{position:absolute;left:12px;bottom:12px;right:120px;display:none;gap:10px;flex-wrap:wrap;background:color-mix(in srgb,var(--bg) 90%,transparent);border:1px solid var(--rule);border-radius:10px;padding:8px 12px}
+.manual label{display:flex;gap:8px;align-items:center;font-size:13px;flex:1 1 150px}
+input[type=range]{accent-color:var(--teal);width:100%;min-height:28px}
+.side{padding:16px max(2vw,14px);max-height:880px;overflow:auto}
+.card{border:1px solid var(--rule);border-radius:12px;padding:12px 14px;margin-bottom:14px}
+.imp{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:3px 12px;font-size:14px}
+.imp b{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.imp i{font-style:normal;font-size:12px;text-align:right;white-space:nowrap}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 14px;font-size:13.5px}
+.kv span:nth-child(odd){color:var(--mut)}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th{text-align:left;font-weight:600;color:var(--mut);font-size:12.5px;padding:6px 8px;border-bottom:1px solid var(--rule)}
+td{padding:5px 8px;border-bottom:1px solid var(--rule);vertical-align:top}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.cal td{vertical-align:middle}.cal .nm{font-family:"JetBrains Mono",monospace;font-size:12px}
+.cal .d{font-size:12px;color:var(--mut)}
+.tabs{display:flex;gap:4px;overflow-x:auto;padding:10px max(3vw,14px) 0;border-bottom:1px solid var(--rule)}
+.tabs button{border:0;border-bottom:3px solid transparent;border-radius:0;background:none;flex:none}
+.tabs button.on{background:none;color:var(--teal);border-bottom-color:var(--teal)}
+.band{padding:16px max(3vw,14px) 28px}
+.two{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:20px}
+.scroll{overflow-x:auto}
+.trace{max-height:380px;overflow:auto;border:1px solid var(--rule);border-radius:10px}
+.trace table{font-size:12.5px}.trace td{white-space:nowrap;padding:3px 8px;font-family:"JetBrains Mono",monospace;cursor:pointer}
+.trace tr:hover td{background:var(--tealbg)}.trace tr.sel td{background:var(--tealbg)}
+.trace tr.badr td{color:var(--bad)}
+.trace thead th{position:sticky;top:0;background:var(--bg)}
+pre{background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:10px 12px;overflow-x:auto;margin:6px 0;white-space:pre}
+.con{height:300px;overflow:auto;background:var(--panel);border:1px solid var(--rule);border-radius:10px;padding:8px 10px;font-family:"JetBrains Mono",monospace;font-size:12.5px}
+.con div{white-space:pre-wrap;word-break:break-word}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:20px;border:1px solid var(--rule);white-space:nowrap}
+.tag.t{background:var(--tealbg);border-color:transparent;color:var(--teal)}
+.tag.r{color:var(--bad);border-color:currentColor}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.qb{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.fig{position:relative;min-height:280px;border:1px solid var(--rule);border-radius:10px}
+.fig>canvas{position:absolute;inset:0;width:100%;height:100%}
+.ids div{padding:6px 0;border-bottom:1px solid var(--rule);font-size:13.5px}
+.note{font-size:12.5px;color:var(--mut);margin:6px 0}
+.sw{position:relative;display:inline-block;width:42px;height:24px;flex:none}
+.sw input{opacity:0;width:0;height:0}.sw span{position:absolute;inset:0;border-radius:20px;background:var(--rule);cursor:pointer;transition:.2s}
+.sw span::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:var(--bg);transition:.2s}
+.sw input:checked+span{background:var(--teal)}.sw input:checked+span::after{transform:translateX(18px)}
+.sw input:focus-visible+span{outline:2px solid var(--teal)}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:12.5px;color:var(--mut);margin-top:6px}
+.legend i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:5px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media(max-width:980px){.work,.two{grid-template-columns:minmax(0,1fr)}.bench{border-right:0;min-height:430px}.side{max-height:none}}
+@media(max-width:600px){h1{font-size:20px}.kpi{min-width:76px;padding:4px 8px}.kpi b{font-size:17px}.kpi.lim{min-width:0;flex:1 1 100%}.manual{right:12px;bottom:60px}.bench{min-height:480px}table{font-size:13px}
+.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mut);font-size:12px}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header>
+  <div><h1>SDV Platform Lab</h1><div class="mut" style="font-size:13px">Virtual EV skateboard · zonal E/E · SOME/IP, DoIP, UDS, XCP, MACsec, SecOC</div></div>
+  <div class="ctl">
+    <button id="run" class="on" aria-pressed="true">Running</button>
+    <div class="seg" id="modes" role="group" aria-label="Drive mode">
+      <button data-m="cycle" class="on">Drive cycle</button><button data-m="launch">Launch</button><button data-m="manual">Manual</button><button data-m="charge">AC charging</button>
+    </div>
+    <select id="spd" aria-label="Simulation speed"><option value="1">1× real time</option><option value="5" selected>5×</option><option value="20">20×</option></select>
+  </div>
+</header>
+
+<section class="work">
+  <div class="bench" id="bench">
+    <canvas id="c3"></canvas>
+    <svg id="s2" viewBox="0 0 1000 460" preserveAspectRatio="xMidYMid meet" hidden></svg>
+    <div class="kpis">
+      <div class="kpi"><b id="kv">0</b><span>km/h</span></div>
+      <div class="kpi"><b id="kp">0</b><span>battery kW</span></div>
+      <div class="kpi"><b id="ks">0</b><span>SOC %</span></div>
+      <div class="kpi"><b id="kt">0</b><span>cell max °C</span></div>
+      <div class="kpi lim"><b id="kl">—</b><span>active limiter</span></div>
+    </div>
+    <div class="manual" id="manual">
+      <label>Accel <input type="range" id="uthr" min="0" max="1" step="0.01" value="0.3"></label>
+      <label>Brake <input type="range" id="ubrk" min="0" max="1" step="0.01" value="0"></label>
+      <label>Steer <input type="range" id="ustr" min="-1" max="1" step="0.01" value="0"></label>
+    </div>
+    <div class="viewsw seg" role="group" aria-label="View"><button data-v="3d" class="on">3D</button><button data-v="2d">2D network</button></div>
+    <div class="tip" id="tip"></div>
+  </div>
+  <aside class="side">
+    <div class="card">
+      <h2>System impact of the current calibration</h2>
+      <div class="note">Recomputed from every A2L parameter each time you change one. Δ is against factory defaults.</div>
+      <div class="imp" id="imp"></div>
+      <div class="row"><button class="sm" id="resetAll">Reset all parameters</button></div>
+    </div>
+    <div id="insp"></div>
+  </aside>
+</section>
+
+<nav class="tabs" id="tabs" role="tablist">
+  <button data-t="trace" class="on">Bus trace</button><button data-t="diag">Diagnostics</button><button data-t="sec">Security</button><button data-t="sig">Signals (VSS)</button><button data-t="gpu">Compute · GPU</button><button data-t="dev">Developer API</button>
+</nav>
+
+<section class="band" id="t-trace">
+  <div class="row">
+    <button id="tpause" class="sm">Pause trace</button>
+    <select id="tproto" aria-label="Protocol filter"><option value="">All protocols</option><option>SOME/IP</option><option>SOME/IP-SD</option><option>CAN-FD</option><option>DoIP</option><option>XCP</option><option>gPTP</option><option>MQTT</option></select>
+    <label class="row" style="margin:0"><span class="sw"><input type="checkbox" id="tsel"><span></span></span> Only selected component</label>
+    <span class="mut" id="tfps"></span>
+  </div>
+  <div class="two">
+    <div class="trace"><table><thead><tr><th>Time s</th><th>Bus</th><th>Protocol</th><th>Source → Dest</th><th>Info</th><th>Protection</th></tr></thead><tbody id="tbody"></tbody></table></div>
+    <div><h3 style="margin-top:0">Frame decode</h3><div id="tdec" class="note">Select a frame to decode its header, signals and security fields.</div></div>
+  </div>
+</section>
+
+<section class="band" id="t-diag" hidden>
+  <div class="two">
+    <div>
+      <div class="row">
+        <select id="dtgt" aria-label="Target ECU"></select>
+        <span class="tag t" id="dsess">Default session</span><span class="tag" id="dsec">Locked</span>
+        <label class="row" style="margin:0"><span class="sw"><input type="checkbox" id="drem"><span></span></span> Remote via TCU</label>
+      </div>
+      <div class="note" id="dpath"></div>
+      <div class="con" id="dcon" aria-live="polite"></div>
+      <form class="row" id="dform"><input type="text" id="din" class="mono" placeholder="UDS request in hex, e.g. 22 F1 90" style="flex:1 1 220px;font-size:16px" autocomplete="off"><button>Send</button></form>
+      <div class="qb" id="dqb"></div>
+      <div class="note">Demo SecurityAccess key: key = seed XOR A5C3F00F. Use 0x29 to authenticate with the sample ECU certificate instead.</div>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Fault memory (ISO 14229 DTCs)</h3>
+      <table class="stack"><thead><tr><th>DTC</th><th>ECU</th><th>Description</th><th>Status</th></tr></thead><tbody id="dtcb"></tbody></table>
+      <h3>Fault injection</h3>
+      <div id="faults"></div>
+      <div class="note">DTC codes, VIN, serials and certificates are sample data.</div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="t-sec" hidden>
+  <div class="two">
+    <div>
+      <h3 style="margin-top:0">Link protection</h3>
+      <div class="scroll"><table><thead><tr><th>Link</th><th>PHY</th><th>Protection</th><th>On</th><th class="n">Verified</th><th class="n">Rejected</th></tr></thead><tbody id="secb"></tbody></table></div>
+      <h3>Key material and PKI</h3>
+      <div class="kv" id="pki"></div>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Attack injection</h3>
+      <div class="note">Switch a link's protection off, then attack it to see what MACsec, SecOC, rate limits and the IDS stop.</div>
+      <div class="qb">
+        <button class="sm" data-a="spoof">Spoof torque request</button><button class="sm" data-a="replay">Replay BMS frame</button>
+        <button class="sm" data-a="flood">SOME/IP-SD flood</button><button class="sm" data-a="brute">UDS 0x27 brute force</button>
+      </div>
+      <h3>IDS events (HPC)</h3>
+      <div class="ids" id="ids"><div class="mut">No events yet.</div></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="t-sig" hidden>
+  <div class="two">
+    <div><div class="fig"><canvas id="scope"></canvas></div>
+      <div class="legend"><span><i style="background:var(--teal)"></i>Speed km/h</span><span><i style="background:var(--amb)"></i>Battery kW</span><span><i style="background:var(--bad)"></i>Cell max °C</span><span>Last 60 s of simulated time</span></div></div>
+    <div class="scroll"><table><thead><tr><th>VSS path</th><th class="n">Value</th><th>ECU</th></tr></thead><tbody id="vssb"></tbody></table></div>
+  </div>
+</section>
+
+<section class="band" id="t-gpu" hidden>
+  <div class="two">
+    <div>
+      <h3 style="margin-top:0">Calibration sweep: 0–100 km/h time</h3>
+      <div class="note">Each cell is a full launch simulation with two parameters varied. It runs as a WebGPU compute shader on your GPU, or across every CPU core with Web Workers. Click a cell to apply its values.</div>
+      <div class="row">
+        <select id="gx" aria-label="X axis"></select><select id="gy" aria-label="Y axis"></select>
+        <select id="gn" aria-label="Resolution"><option value="32">32 × 32</option><option value="64" selected>64 × 64</option><option value="128">128 × 128</option><option value="256">256 × 256</option></select>
+        <select id="gb" aria-label="Backend"><option value="auto">Auto (GPU first)</option><option value="gpu">WebGPU only</option><option value="cpu">CPU workers</option></select>
+        <button id="grun">Run sweep</button>
+      </div>
+      <div class="fig" style="min-height:340px"><canvas id="heat"></canvas></div>
+      <div class="note" id="ginfo">Not run yet.</div>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Hardware in this browser</h3>
+      <div class="kv" id="hw"></div>
+      <div class="note">The 3D bench asks the browser for the high-performance GPU. The vehicle model runs on the main thread at 50 Hz simulated time.</div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="t-dev" hidden>
+  <div class="two">
+    <div>
+      <h3 style="margin-top:0">Endpoints of the platform backend</h3>
+      <div class="note">A browser page can't open raw sockets, so these ports are served by the Docker backend (phase 2) that runs this same model on your network. This page shows the same data.</div>
+      <div class="scroll"><table class="stack"><thead><tr><th>Interface</th><th>Standard</th><th>Endpoint</th></tr></thead><tbody id="epb"></tbody></table></div>
+      <h3>Python: subscribe to live signals (KUKSA databroker, VSS)</h3>
+      <div class="row"><button class="sm" data-copy="py1">Copy</button></div>
+<pre id="py1">from kuksa_client.grpc import VSSClient
+
+with VSSClient("sdv-lab.local", 55555, tls=True,
+               root_certificates="ca.pem") as c:
+    for upd in c.subscribe_current_values([
+        "Vehicle.Speed",
+        "Vehicle.Powertrain.TractionBattery.StateOfCharge.Displayed",
+        "Vehicle.Powertrain.TractionBattery.CurrentCurrent",
+    ]):
+        for path, dp in upd.items():
+            print(path, dp.value)   # feed your ML model here</pre>
+      <h3>Python: UDS over DoIP</h3>
+      <div class="row"><button class="sm" data-copy="py2">Copy</button></div>
+<pre id="py2">from doipclient import DoIPClient
+from doipclient.connectors import DoIPClientUDSConnector
+from udsoncan.client import Client
+
+doip = DoIPClient("10.0.0.1", 0x1000, client_logical_address=0x0E80)
+with Client(DoIPClientUDSConnector(doip)) as uds:
+    uds.change_session(3)
+    vin = uds.read_data_by_identifier(0xF190)
+    print(uds.get_dtc_by_status_mask(0xFF))</pre>
+    </div>
+    <div>
+      <h3 style="margin-top:0">A2L export (ASAM MCD-2 MC) of the current calibration</h3>
+      <div class="row"><button class="sm" data-copy="a2l">Copy A2L</button><span class="mut" id="cpm"></span></div>
+      <pre id="a2l" style="max-height:620px"></pre>
+    </div>
+  </div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const hx=(n,d)=>(n>>>0).toString(16).toUpperCase().padStart(d,'0');
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+/* ---------- Platform definition ---------- */
+const COMP=[
+ {id:'hpc',sn:'HPC',n:'Central HPC',role:'Vehicle computer: SOA services, sensor fusion, OTA master and the network IDS.',la:0x1001,ip:'10.0.0.10',p:[0.5,0.8,0],s:[0.42,0.1,0.34],col:0x34444a,xy:[610,230],tara:[['SOA service registry','Spoofed SOME/IP-SD offer hijacks a service','CAL 3'],['Software image','Unauthorised flashing','CAL 4']]},
+ {id:'gw',sn:'Gateway',n:'Central gateway',role:'Ethernet switch and router, DoIP edge node, firewall and gPTP grandmaster.',la:0x1000,ip:'10.0.0.1',p:[0.02,0.8,0.36],s:[0.3,0.08,0.24],col:0x3b4f55,xy:[480,320],tara:[['Routing / firewall rules','External traffic reaches powertrain','CAL 4'],['Diagnostic access','UDS authentication bypass','CAL 3']]},
+ {id:'vcu',sn:'VCU',n:'Vehicle control unit',role:'Pedal map, torque arbitration and split, speed limiting, drive modes.',la:0x1201,ip:'10.0.0.20',p:[0.02,0.8,-0.36],s:[0.3,0.08,0.24],col:0x3b4f55,xy:[480,140],tara:[['Torque request','Tampered torque command','CAL 4']]},
+ {id:'zcf',sn:'Zone F',n:'Zonal controller front',role:'Front zone I/O, CAN-FD to Ethernet gateway for brakes, steering, thermal.',la:0x1101,ip:'10.0.1.1',p:[1.68,0.64,-0.55],s:[0.26,0.08,0.22],col:0x3b4f55,xy:[800,90],tara:[['Signal routing','Injected CAN-FD frames','CAL 3']]},
+ {id:'zcr',sn:'Zone R',n:'Zonal controller rear',role:'Rear zone I/O, CAN-FD to Ethernet gateway for BMS and charger.',la:0x1102,ip:'10.0.2.1',p:[-1.7,0.64,0.55],s:[0.26,0.08,0.22],col:0x3b4f55,xy:[190,360],tara:[['Signal routing','Injected CAN-FD frames','CAL 3']]},
+ {id:'bms',sn:'BMS',n:'HV battery + BMS',role:'96s pack, 80 kWh, ~225 Ah. Cell monitoring, current and thermal limits, contactors.',la:0x1301,ip:'— (CAN-FD)',p:[0,0.3,0],s:[2.3,0.16,1.36],col:0x1f5c62,xy:[330,230],tara:[['Current limits','Raised limits cause cell damage or fire','CAL 4'],['SOC signal','Replayed status misleads range estimate','CAL 2']]},
+ {id:'mcuf',sn:'Motor F',n:'Front e-motor + inverter',role:'PMSM with SiC inverter, 9:1 single-speed reduction.',la:0x1401,ip:'10.0.1.20',p:[1.45,0.36,0],col:0x56656b,xy:[800,230],tara:[['Torque control','Unintended acceleration','CAL 4']]},
+ {id:'mcur',sn:'Motor R',n:'Rear e-motor + inverter',role:'Main drive PMSM with SiC inverter, 9:1 reduction.',la:0x1402,ip:'10.0.2.20',p:[-1.45,0.36,0],col:0x56656b,xy:[190,230],tara:[['Torque control','Unintended acceleration','CAL 4']]},
+ {id:'esc',sn:'ESC',n:'Brake-by-wire / ESC',role:'Friction and regen blending, ABS/ESC, wheel-speed sensing.',la:0x1501,ip:'— (CAN-FD)',p:[1.86,0.6,0.55],s:[0.22,0.12,0.18],col:0x7a3b36,xy:[880,370],tara:[['Brake command','Loss or manipulation of braking','CAL 4']]},
+ {id:'eps',sn:'EPS',n:'Electric power steering',role:'Rack-mounted EPS with assist map and steering ratio.',la:0x1502,ip:'— (CAN-FD)',p:[1.12,0.46,0],col:0x6b7378,xy:[690,120],tara:[['Steering torque','Unintended steering','CAL 4']]},
+ {id:'obc',sn:'OBC',n:'On-board charger',role:'11 kW three-phase AC charger with ISO 15118 plug-and-charge.',la:0x1601,ip:'— (CAN-FD)',p:[-2.05,0.56,-0.45],s:[0.28,0.14,0.3],col:0x4a5a60,xy:[80,360],tara:[['Charge session','Fraudulent charging contract (ISO 15118)','CAL 2']]},
+ {id:'tms',sn:'TMS',n:'Thermal management',role:'Coolant pump, chiller and radiator for battery and inverters.',la:0x1701,ip:'— (CAN-FD)',p:[2.18,0.55,0],s:[0.06,0.36,1.0],col:0x5f7d84,xy:[930,90],tara:[['Pump command','Disabled cooling causes overtemperature','CAL 3']]},
+ {id:'tcu',sn:'TCU',n:'Telematics unit (5G)',role:'Cellular link, remote diagnostics proxy, OTA download, MQTT telemetry.',la:0x1801,ip:'10.0.0.30',p:[-0.95,0.82,-0.45],s:[0.28,0.06,0.2],col:0x3b4f55,xy:[300,90],tara:[['Cellular interface','Remote code execution entry point','CAL 4'],['Backend credentials','Stolen device certificate','CAL 3']]},
+ {id:'adas',sn:'ADAS',n:'ADAS sensors',role:'Front radar and camera, object list to the HPC.',la:0x1901,ip:'10.0.1.30',p:[2.32,0.4,0],s:[0.06,0.12,0.24],col:0x222a2e,xy:[940,230],tara:[['Object list','Ghost objects trigger braking','CAL 3']]}
+];
+const CM=Object.fromEntries(COMP.map(c=>[c.id,c]));
+const LINKS=[['gw','hpc','1000BASE-T1','MACsec'],['gw','zcf','1000BASE-T1','MACsec'],['gw','zcr','1000BASE-T1','MACsec'],['gw','vcu','100BASE-T1','MACsec'],['gw','tcu','100BASE-T1','MACsec'],['zcf','mcuf','100BASE-T1','MACsec'],['zcf','adas','1000BASE-T1','MACsec'],['zcf','esc','CAN-FD','SecOC'],['zcf','eps','CAN-FD','SecOC'],['zcf','tms','CAN-FD','SecOC'],['zcr','mcur','100BASE-T1','MACsec'],['zcr','bms','CAN-FD','SecOC'],['zcr','obc','CAN-FD','SecOC'],['tcu','cloud','5G NR','TLS 1.3 (mTLS)'],['tester','gw','100BASE-TX (OBD)','DoIP over TLS']].map(([a,b,phy,sec])=>({a,b,phy,sec,on:true,ok:0,fail:0,id:a+'-'+b}));
+const LM=Object.fromEntries(LINKS.map(l=>[l.id,l]));
+const linkFor=(a,b)=>LM[a+'-'+b]||LM[b+'-'+a];
+const parent=id=>{const l=LINKS.find(l=>l.b===id&&l.a!=='tester');return l?l.a:null};
+const pathTo=(a,b)=>{const up=x=>{const r=[x];while(parent(r[r.length-1]))r.push(parent(r[r.length-1]));return r};const A=up(a),B=up(b);const j=A.find(x=>B.includes(x));return [...A.slice(0,A.indexOf(j)+1),...B.slice(0,B.indexOf(j)).reverse()]};
+const REAR=['zcr','mcur','bms','obc'];
+
+/* ---------- A2L-style calibration parameters ---------- */
+const PDEF=[
+ ['BMS_I_DIS_MAX','bms',50,800,600,10,'A','Max pack discharge current'],['BMS_I_CHG_MAX','bms',20,400,250,10,'A','Max charge current (regen + charging)'],
+ ['BMS_T_DERATE','bms',30,60,45,1,'°C','Cell temp where power derating starts'],['BMS_SOC_MIN','bms',0,20,5,1,'%','Lowest usable SOC'],
+ ['MCUF_TQ_MAX','mcuf',0,400,250,5,'Nm','Front motor torque limit'],['MCUF_T_LIMIT','mcuf',80,150,120,1,'°C','Front inverter derate temp'],
+ ['MCUR_TQ_MAX','mcur',0,500,350,5,'Nm','Rear motor torque limit'],['MCUR_T_LIMIT','mcur',80,150,120,1,'°C','Rear inverter derate temp'],
+ ['VCU_V_MAX','vcu',30,250,180,5,'km/h','Top speed limit'],['VCU_PEDAL_GAIN','vcu',0.5,2,1,0.05,'','Pedal-to-torque gain'],['VCU_TQ_SPLIT_F','vcu',0,100,40,1,'%','Front axle torque share'],
+ ['ESC_REGEN_MAX','esc',0,250,150,5,'kW','Max regenerative braking power'],['ESC_BLEND_V_MIN','esc',0,30,6,1,'km/h','Below this, friction braking only'],
+ ['EPS_ASSIST_GAIN','eps',0,2,1,0.05,'','Steering assist gain'],['EPS_RACK_RATIO','eps',10,20,15,0.5,':1','Steering ratio'],
+ ['OBC_P_MAX','obc',1,22,11,0.5,'kW','AC charging power limit'],
+ ['TMS_PUMP_DUTY','tms',10,100,60,5,'%','Coolant pump duty'],['TMS_COOLANT_SET','tms',15,40,25,1,'°C','Coolant target temp'],
+ ['HPC_IDS_SENS','hpc',1,5,3,1,'','IDS plausibility sensitivity'],['GW_RATE_LIMIT','gw',100,10000,2000,100,'msg/s','Per-source rate limit (DoS guard)'],
+ ['TCU_UPLOAD_S','tcu',1,60,5,1,'s','Telemetry upload period'],['ADAS_AEB_TTC','adas',0.5,3,1.5,0.1,'s','AEB trigger time-to-collision'],
+ ['ZCF_WDG_MS','zcf',10,500,100,10,'ms','Zone watchdog timeout'],['ZCR_WDG_MS','zcr',10,500,100,10,'ms','Zone watchdog timeout']
+].map(([k,ecu,min,max,def,step,u,d],i)=>({k,ecu,min,max,def,step,u,d,addr:0x80010000+i*4}));
+const PM=Object.fromEntries(PDEF.map(p=>[p.k,p]));
+const P={};PDEF.forEach(p=>P[p.k]=p.def);
+try{const sv=JSON.parse(localStorage.getItem('sdv-cal')||'{}');for(const k in sv)if(k in P)P[k]=+sv[k]}catch(e){}
+const saveP=()=>{try{localStorage.setItem('sdv-cal',JSON.stringify(P))}catch(e){}};
+
+/* ---------- Vehicle model ---------- */
+const M=2150,G=9.81,RW=0.35,GR=9,AH=225,CDA=0.4032;
+const S={t:0,v:0,soc:0.82,socShown:0.82,Tcell:27,TinvF:35,TinvR:35,Tcool:25,I:0,V:0,P:0,tF:0,tR:0,thr:0,brk:0,steer:0,regen:0,bar:0,odo:0,wrot:0,limiter:'—',charging:false,Pchg:0,spoof:0,replay:0,hpcLoad:0.18,flood:0,lp:0,hold:0};
+const F={cellHot:false,invOC:false,wss:false,linkR:false};
+let mode='cycle',running=true,simx=5;
+const U={thr:0.3,brk:0,steer:0};
+const PROF=[[0,0],[6,0],[20,50],[40,50],[50,0],[56,0],[75,100],[100,130],[120,130],[135,60],[150,60],[165,0],[172,0]];
+const prof=t=>{for(let i=1;i<PROF.length;i++)if(t<=PROF[i][0]){const[a,va]=PROF[i-1],[b,vb]=PROF[i];return va+(vb-va)*(t-a)/(b-a)}return 0};
+let dtcs=[],ids=[];
+function idsEv(sev,msg){ids.unshift({t:S.t,sev,msg});ids=ids.slice(0,40);drawIds()}
+function mon(code,ecu,desc,cond){let d=dtcs.find(x=>x.code===code);if(cond){if(!d){d={code,ecu,desc};dtcs.push(d);idsEv('info',`DTC ${code} set by ${CM[ecu].sn}: ${desc}`)}d.active=true;d.status=0x09}else if(d){d.active=false;d.status=0x08}}
+
+function step(dt){
+ S.t+=dt;let thr=0,brk=0,steer=0;
+ if(mode==='cycle'){const vt=prof(S.t%172)/3.6,e=vt-S.v;thr=clamp(e*0.45+(vt>0?0.08:0),0,1);brk=clamp(-e*0.35,0,1);if(vt===0&&S.v<0.5)brk=0.25;steer=Math.sin(S.t*0.13)*0.12*(S.v>2)}
+ else if(mode==='manual'){thr=U.thr;brk=U.brk;steer=U.steer}
+ else if(mode==='launch'){if(S.lp===0){thr=1;if(S.v*3.6>=Math.min(P.VCU_V_MAX-3,150)||S.v*3.6>=P.VCU_V_MAX-3)S.lp=1}else if(S.lp===1){brk=0.7;if(S.v<0.2){S.lp=2;S.hold=4}}else{brk=0.3;S.hold-=dt;if(S.hold<0)S.lp=0}}
+ else brk=0.3;
+ S.thr=thr;S.brk=brk;S.steer=steer;const charging=mode==='charge';S.charging=charging;
+ const ocv=96*(3.3+0.9*S.soc),R=0.09;
+ const fT=clamp(1-(S.Tcell-P.BMS_T_DERATE)/10,0,1),socOk=S.soc*100>P.BMS_SOC_MIN;
+ const Pbat=ocv*P.BMS_I_DIS_MAX/1000*fT*(socOk?1:0);
+ const fF=clamp(1-(S.TinvF-P.MCUF_T_LIMIT)/10,0,1),fR=clamp(1-(S.TinvR-P.MCUR_T_LIMIT)/10,0,1)*(F.invOC||F.linkR?0:1);
+ const tFm=P.MCUF_TQ_MAX*fF,tRm=P.MCUR_TQ_MAX*fR;
+ const req=clamp(thr*P.VCU_PEDAL_GAIN,0,1)*(P.MCUF_TQ_MAX+P.MCUR_TQ_MAX),sp=P.VCU_TQ_SPLIT_F/100;
+ let tF=Math.min(req*sp,tFm),tR=Math.min(req*(1-sp),tRm),left=req-tF-tR;
+ if(left>0){const a=Math.min(left,tFm-tF);tF+=a;left-=a;tR+=Math.min(left,tRm-tR)}
+ let lim=req>0&&tF+tR<req-1?(F.invOC||F.linkR?'Rear axle in limp mode':fF<1||fR<1?'MCU_T_LIMIT (inverter temp)':'MCU torque split'):'';
+ const w=S.v/RW*GR;let Pm=(tF+tR)*w/1000;
+ if(Pm/0.92>Pbat){const k=Pm>0?Pbat*0.92/Pm:0;tF*=k;tR*=k;lim=!socOk?'BMS_SOC_MIN':fT<1?'BMS_T_DERATE':'BMS_I_DIS_MAX'}
+ if(S.v*3.6>=P.VCU_V_MAX-2){const k=clamp((P.VCU_V_MAX-S.v*3.6)/2,0,1);tF*=k;tR*=k;if(thr>0)lim='VCU_V_MAX'}
+ if(S.spoof>0){S.spoof-=dt;tR=Math.max(tR,300)}
+ let Ftr=(tF+tR)*GR/RW;if(Ftr>1.05*M*G){const k=1.05*M*G/Ftr;Ftr*=k;tF*=k;tR*=k;if(thr>0.5&&!lim)lim='Tyre traction'}
+ Pm=(tF+tR)*w/1000;
+ S.limiter=charging?(P.OBC_P_MAX<P.BMS_I_CHG_MAX*ocv/1000?'OBC_P_MAX':'BMS_I_CHG_MAX'):thr>0.02?(lim||'none'):brk>0.02?(F.wss?'Regen off (ESC fault)':S.v*3.6<=P.ESC_BLEND_V_MIN?'ESC_BLEND_V_MIN':'Regen braking'):'—';
+ const Fb=brk*0.9*M*G;let Fr=0;
+ if(S.v*3.6>P.ESC_BLEND_V_MIN&&!F.wss&&Fb>0){const pr=Math.min(P.ESC_REGEN_MAX,P.BMS_I_CHG_MAX*ocv/1000);Fr=Math.min(Fb,pr*1000/Math.max(S.v,1))}
+ const Ff=Fb-Fr,Fd=CDA*S.v*S.v+(S.v>0.05?0.011*M*G:0);
+ S.v=Math.max(0,S.v+(Ftr-Fr-Ff-Fd)/M*dt);if(charging)S.v=0;
+ S.odo+=S.v*dt;S.regen=Fr*S.v/1000;S.bar=Ff/(M*G)*110;S.wrot+=S.v/RW*dt;
+ const duty=P.TMS_PUMP_DUTY/100,aux=0.4+duty*0.6;
+ let Pe=Pm/0.92-S.regen*0.9+aux;
+ if(charging){let pc=Math.min(P.OBC_P_MAX,P.BMS_I_CHG_MAX*ocv/1000);if(S.soc>0.8)pc*=clamp((1-S.soc)/0.2,0.05,1);S.Pchg=pc;Pe=aux-pc*0.93}else S.Pchg=0;
+ S.P=Pe;S.I=Pe*1000/ocv;S.V=ocv-S.I*R;S.soc=clamp(S.soc-S.I*dt/3600/AH,0,1);
+ const qC=S.I*S.I*R+(F.cellHot?30000:0),qF=(tF/400)**2*9000,qR=(tR/500)**2*11000;
+ S.Tcell+=(qC-(S.Tcell-S.Tcool)*(200+1800*duty))/250000*dt;
+ S.TinvF+=(qF-(S.TinvF-S.Tcool)*(30+120*duty))/6000*dt;
+ S.TinvR+=(qR-(S.TinvR-S.Tcool)*(30+120*duty))/6000*dt;
+ S.Tcool+=((P.TMS_COOLANT_SET-S.Tcool)*(0.004+0.04*duty)+(qC+qF+qR)/900000)*dt;
+ S.tF=tF;S.tR=tR;S.rpm=w*60/(2*Math.PI);
+ if(S.replay>0){S.replay-=dt;S.socShown=0.99}else if(!F.linkR)S.socShown=S.soc;
+ S.flood=Math.max(0,S.flood-dt);S.hpcLoad=S.flood>0?1:0.16+0.1*thr+Math.random()*0.03;
+ mon('P0A7E','bms','Battery pack overtemperature',S.Tcell>P.BMS_T_DERATE+8);
+ mon('P0A3C','mcur','Rear inverter overcurrent',F.invOC);
+ mon('P0A2F','mcuf','Front inverter overtemperature',S.TinvF>P.MCUF_T_LIMIT);
+ mon('P0A30','mcur','Rear inverter overtemperature',S.TinvR>P.MCUR_T_LIMIT);
+ mon('C0031','esc','Front-left wheel speed sensor circuit',F.wss);
+ mon('U0298','gw','Lost communication with zonal controller rear',F.linkR);
+}
+
+/* ---------- Whole-system impact (offline launch + steady-state) ---------- */
+function launchT(Idis,TqF,TqR,Vmax,m){const ocv=96*(3.3+0.9*0.8),pb=ocv*Idis/1000;let v=0,t=0;const dt=0.005;
+ while(v<27.78&&t<30){const w=v/0.35*9;let tq=TqF+TqR;const pm=tq*w/1000;if(pm/0.92>pb&&pm>0)tq=tq*pb*0.92/pm;if(v*3.6>=Vmax)tq=0;let f=tq*9/0.35;if(f>1.05*m*9.81)f=1.05*m*9.81;f-=0.4032*v*v+0.011*m*9.81;v=Math.max(0,v+f/m*dt);t+=dt;if(tq===0&&f<=0){t=30;break}}return t}
+function impact(Q){const ocv=96*(3.3+0.9*0.8),pb=ocv*Q.BMS_I_DIS_MAX/1000*0.92;
+ const t100=launchT(Q.BMS_I_DIS_MAX,Q.MCUF_TQ_MAX,Q.MCUR_TQ_MAX,Q.VCU_V_MAX,M);
+ let vt=0;for(let v=1;v<120;v+=0.25){const need=(CDA*v*v+0.011*M*G)*v/1000;const tqp=(Q.MCUF_TQ_MAX+Q.MCUR_TQ_MAX)*GR/RW*v/1000;if(need<=Math.min(pb,tqp))vt=v*3.6;else break}
+ const cons=((CDA*27.78**2+0.011*M*G)*27.78/1000/0.92+0.4+Q.TMS_PUMP_DUTY/100*0.6);
+ const pc=Math.min(Q.OBC_P_MAX,Q.BMS_I_CHG_MAX*ocv/1000);
+ return[['0–100 km/h',t100>=30?'not reached':t100.toFixed(1)+' s',t100,-1],['Top speed',Math.min(Q.VCU_V_MAX,vt).toFixed(0)+' km/h',Math.min(Q.VCU_V_MAX,vt),1],['Peak drive power',Math.min(pb,999).toFixed(0)+' kW',pb,1],['Max regen',Math.min(Q.ESC_REGEN_MAX,Q.BMS_I_CHG_MAX*ocv/1000).toFixed(0)+' kW',Math.min(Q.ESC_REGEN_MAX,Q.BMS_I_CHG_MAX*ocv/1000),1],['Range at 100 km/h',(80*(1-Q.BMS_SOC_MIN/100)/cons*100).toFixed(0)+' km',80*(1-Q.BMS_SOC_MIN/100)/cons*100,1],['AC charge 10→80 %',(56/(pc*0.93)).toFixed(1)+' h',56/(pc*0.93),-1]]}
+const DEFQ=Object.fromEntries(PDEF.map(p=>[p.k,p.def]));const BASE=impact(DEFQ);
+function drawImpact(){$('#imp').innerHTML=impact(P).map((r,i)=>{const b=BASE[i][2],d=r[2]-b,rel=b?d/b:0;const good=d*r[3]>0;const txt=Math.abs(rel)<0.005?'<i class="mut">—</i>':`<i class="${good?'ok':'bad'}">${d>0?'+':''}${(rel*100).toFixed(0)} %</i>`;return`<span>${r[0]}</span><b>${r[1]}</b>${txt}`}).join('')}
+
+/* ---------- Frames / trace ---------- */
+const H=(n,b)=>{const a=[];for(let i=b-1;i>=0;i--)a.push(Math.floor(n/2**(i*8))&255);return a};
+const u16=x=>H(Math.round(clamp(x,0,65535)),2),s16=x=>H((Math.round(clamp(x,-32768,32767))+65536)&65535,2);
+const hexs=a=>a.map(x=>hx(x,2)).join(' ');
+const mac=(a,k)=>{let h=2166136261^k;for(const x of a){h^=x;h=Math.imul(h,16777619)}return H(h>>>0,4).slice(0,3)};
+let trace=[],tsel=null,sess=0,pn=1000,fresh=0,tcount=0,paused=false;
+const SIPT={0:'REQUEST',1:'REQUEST_NO_RETURN',2:'NOTIFICATION',0x80:'RESPONSE'};
+function sip(svc,meth,type,pl,client=0){sess=(sess+1)&0xffff||1;return{bytes:[...H(svc,2),...H(meth,2),...H(8+pl.length,4),...H(client,2),...H(sess,2),1,1,type,0,...pl],fields:[['Message ID',`0x${hx(svc,4)}.${hx(meth,4)}`],['Length',8+pl.length+' B'],['Client / session',`0x${hx(client,4)} / 0x${hx(sess,4)}`],['Message type',SIPT[type]],['Return code','E_OK'],['Transport','UDP 30509']]}}
+function emit(f){const L=LM[f.link];if(!L)return;
+ if(F.linkR&&(f.link==='gw-zcr'||f.link.startsWith('zcr-'))&&!f.force)return;
+ f.t=S.t;f.bus=L.phy;f.fields=f.fields||[];
+ if(f.bad){f.sec=f.bad}else if(!L.on){f.sec='none';}
+ else if(L.sec==='MACsec'){pn++;f.sec='MACsec';f.fields.push(['MACsec SecTAG',`TCI/AN 0x2C, PN ${pn}`],['SCI',`02:5D:63:${hx(CM[f.src]?.la||0,4).replace(/(..)(..)/,'$1:$2')}:00:01`],['ICV','16 B, GCM-AES-128 (MKA key 0x07)']);L.ok++}
+ else if(L.sec==='SecOC'){fresh=(fresh+1)&255;const m=mac(f.bytes,fresh);f.bytes=[...f.bytes,fresh,...m];f.sec='SecOC';f.fields.push(['SecOC freshness',`0x${hx(fresh,2)} (truncated, 8 bit)`],['SecOC MAC',`${hexs(m)} (CMAC-AES-128, 24 bit)`]);L.ok++}
+ else{f.sec=L.sec.split(' ')[0]+' '+(L.sec.split(' ')[1]||'');L.ok++}
+ trace.push(f);tcount++;if(trace.length>500)trace.shift();
+ if(f.path)pulse(f.path,f.proto);
+}
+const canfd=(link,id,pl,src,dst,info,dec)=>({link,proto:'CAN-FD',src,dst,info:`0x${hx(id,3)} ${info}`,bytes:pl,fields:[['CAN ID',`0x${hx(id,3)} (11-bit, FD, BRS 2 Mbit/s)`],['DLC',pl.length+4+' B incl. SecOC'],...dec],path:[src,dst]});
+const BUILD=[
+ ()=>canfd('zcr-bms',0x1A0,[...u16(S.socShown*10000),...u16(S.V*10),...s16(S.I*10),...u16((S.Tcell+40)*10)],'bms','zcr','BMS_Status',[['SOC',(S.socShown*100).toFixed(2)+' %'],['Pack voltage',S.V.toFixed(1)+' V'],['Pack current',S.I.toFixed(1)+' A'],['Cell max temp',S.Tcell.toFixed(1)+' °C']]),
+ ()=>{const s=sip(0x1101,0x8001,2,[...u16(S.socShown*10000),...u16(S.V*10),...s16(S.I*10),...u16((S.Tcell+40)*10)]);return{link:'gw-zcr',proto:'SOME/IP',src:'zcr',dst:'hpc',info:'0x1101 BatteryStatus.Event',bytes:s.bytes,fields:[...s.fields,['soc',(S.socShown*100).toFixed(2)+' %'],['current',S.I.toFixed(1)+' A']],path:['zcr','gw','hpc']}},
+ ()=>{const s=sip(0x1201,0x0001,1,[...s16(S.tF*10),...s16(S.tR*10)],0x0120);return{link:'zcr-mcur',proto:'SOME/IP',src:'vcu',dst:'mcur',info:'0x1201 TractionTorque.Set',bytes:s.bytes,fields:[...s.fields,['torque_front',S.tF.toFixed(1)+' Nm'],['torque_rear',S.tR.toFixed(1)+' Nm']],path:['vcu','gw','zcr','mcur']}},
+ ()=>{const s=sip(0x1202,0x8001,2,[...u16(S.rpm),...s16(S.tF*10),...u16((S.TinvF+40)*10)]);return{link:'zcf-mcuf',proto:'SOME/IP',src:'mcuf',dst:'hpc',info:'0x1202 MotorStatus.Event (front)',bytes:s.bytes,fields:[...s.fields,['speed',S.rpm.toFixed(0)+' rpm'],['torque',S.tF.toFixed(1)+' Nm'],['inverter temp',S.TinvF.toFixed(1)+' °C']],path:['mcuf','zcf','gw','hpc']}},
+ ()=>{const ws=S.v*3.6*100;return canfd('zcf-esc',0x0C8,[...u16(S.bar*10),...u16(S.regen*10),...u16(F.wss?0xFFFF:ws),...u16(ws),...u16(ws),...u16(ws)],'esc','zcf','BrakeStatus',[['Brake pressure',S.bar.toFixed(1)+' bar'],['Regen power',S.regen.toFixed(1)+' kW'],['Wheel speed FL',F.wss?'invalid (0xFFFF)':(S.v*3.6).toFixed(1)+' km/h']])},
+ ()=>{const s=sip(0x1202,0x8001,2,[...u16(S.rpm),...s16(S.tR*10),...u16((S.TinvR+40)*10)]);return{link:'zcr-mcur',proto:'SOME/IP',src:'mcur',dst:'hpc',info:'0x1202 MotorStatus.Event (rear)',bytes:s.bytes,fields:[...s.fields,['speed',S.rpm.toFixed(0)+' rpm'],['torque',S.tR.toFixed(1)+' Nm']],path:['mcur','zcr','gw','hpc']}},
+ ()=>canfd('zcf-eps',0x0D0,[...s16(S.steer*4500),...u16(P.EPS_ASSIST_GAIN*1000)],'eps','zcf','SteeringStatus',[['Steering wheel angle',(S.steer*450).toFixed(1)+' °'],['Assist gain',P.EPS_ASSIST_GAIN]]),
+ ()=>{const s=sip(0x1901,0x8001,2,[3,...u16(42.5*10),...u16(1.2*100)]);return{link:'zcf-adas',proto:'SOME/IP',src:'adas',dst:'hpc',info:'0x1901 ObjectList.Event',bytes:s.bytes,fields:[...s.fields,['objects','3 (sample)']],path:['adas','zcf','gw','hpc']}},
+ ()=>canfd('zcf-tms',0x2A0,[P.TMS_PUMP_DUTY,...u16((S.Tcool+40)*10)],'tms','zcf','ThermalStatus',[['Pump duty',P.TMS_PUMP_DUTY+' %'],['Coolant temp',S.Tcool.toFixed(1)+' °C']]),
+ ()=>{const s=sip(0x1701,0x8001,2,[...u16(S.v*360),...H(Math.round(S.odo),4)]);return{link:'gw-tcu',proto:'SOME/IP',src:'hpc',dst:'tcu',info:'0x1701 VehicleDynamics.Event',bytes:s.bytes,fields:[...s.fields,['speed',(S.v*3.6).toFixed(1)+' km/h'],['odometer',(S.odo/1000).toFixed(2)+' km']],path:['hpc','gw','tcu']}},
+ ()=>S.charging?canfd('zcr-obc',0x3B0,[...u16(S.Pchg*100),...u16(230*10),...u16(16*10)],'obc','zcr','ChargerStatus',[['Charge power',S.Pchg.toFixed(2)+' kW'],['Phase voltage','230 V'],['Phase current',(S.Pchg*1000/690).toFixed(1)+' A']]):null
+];
+let bi=0,tick=0,lastUp=0;
+function genFrames(){for(let k=0;k<4;k++){const f=BUILD[bi++%BUILD.length]();if(f)emit(f)}
+ if(tick%10===0){const c=COMP[(tick/10)%COMP.length|0],svc={hpc:0x1701,bms:0x1101,mcuf:0x1202,mcur:0x1202,adas:0x1901,vcu:0x1201}[c.id];
+  if(svc){const s=sip(0xFFFF,0x8100,2,[0xC0,0,0,0,...H(16,4),1,0,0,0x10,...H(svc,2),0,1,1,0,0,3,0,0,0,0]);emit({link:c.id==='hpc'?'gw-hpc':(c.id==='vcu'?'gw-vcu':(linkFor(c.id,parent(c.id))?.id||'gw-hpc')),proto:'SOME/IP-SD',src:c.id,dst:'224.244.224.245',info:`OfferService 0x${hx(svc,4)} inst 0x0001 v1 TTL 3`,bytes:s.bytes,fields:[...s.fields.slice(0,4),['Entry','OfferService, major 1, TTL 3 s'],['Endpoint option',`IPv4 ${c.ip} UDP 30509`],['Destination','224.244.224.245:30490']]})}
+  emit({link:'gw-hpc',proto:'gPTP',src:'gw',dst:'hpc',info:`Sync seq ${tick/10|0} (802.1AS grandmaster)`,bytes:[0x10,0x02,...H(44,2),0,0,...H(tick,2)],fields:[['EtherType','0x88F7'],['Message','Sync, two-step'],['Clock identity','02:5D:63:FF:FE:00:00:01']],path:['gw','hpc']})}
+ if(tick%Math.max(1,Math.round(P.TCU_UPLOAD_S*10/simx))===0){const L=LM['tcu-cloud'];emit({link:'tcu-cloud',proto:'MQTT',src:'tcu',dst:'cloud',info:`PUBLISH vehicle/XSDV0PLAT00000042/telemetry QoS1`,bytes:[0x32,...asc(`{"speed":${(S.v*3.6).toFixed(1)},"soc":${(S.socShown*100).toFixed(1)},"dtc":${dtcs.filter(d=>d.active).length}}`)],fields:[['Broker','mqtts://backend:8883'],['Payload',`{"speed":${(S.v*3.6).toFixed(1)},"soc":${(S.socShown*100).toFixed(1)},"dtc":${dtcs.filter(d=>d.active).length}}`],['TLS',L.on?'1.3, TLS_AES_128_GCM_SHA256, mutual auth':'disabled']]})}
+}
+function rowHTML(f,i){return`<tr data-i="${i}" class="${f.bad?'badr':''}${tsel===f?' sel':''}"><td>${f.t.toFixed(2)}</td><td>${esc(f.bus)}</td><td>${f.proto}</td><td>${esc(CM[f.src]?.sn||f.src)} → ${esc(CM[f.dst]?.sn||f.dst)}</td><td>${esc(f.info)}</td><td class="${f.bad?'bad':f.sec==='none'?'amb':'ok'}">${esc(f.sec)}</td></tr>`}
+function drawTrace(){const pf=$('#tproto').value,only=$('#tsel').checked;let out=[];
+ for(let i=trace.length-1;i>=0&&out.length<120;i--){const f=trace[i];if(pf&&f.proto!==pf&&!(pf==='DoIP'&&f.proto==='UDS'))continue;if(only&&f.src!==sel&&f.dst!==sel&&!(f.path||[]).includes(sel))continue;out.push(rowHTML(f,i))}
+ $('#tbody').innerHTML=out.join('')||'<tr><td colspan="6" class="mut">No frames match.</td></tr>'}
+$('#tbody').addEventListener('pointerdown',e=>{const tr=e.target.closest('tr[data-i]');if(!tr)return;tsel=trace[+tr.dataset.i];decode(tsel);drawTrace()});
+function decode(f){$('#tdec').innerHTML=`<div class="kv"><span>Time</span><span>${f.t.toFixed(3)} s</span><span>Bus</span><span>${esc(f.bus)}</span><span>Protocol</span><span>${f.proto}</span><span>Route</span><span>${(f.path||[f.src,f.dst]).map(x=>CM[x]?.sn||x).join(' → ')}</span>${f.fields.map(([k,v])=>`<span>${esc(k)}</span><span class="mono">${esc(v)}</span>`).join('')}</div><h3>Payload (${f.bytes.length} B)</h3><pre>${hexs(f.bytes).replace(/((?:\S\S ){16})/g,'$1\n')}</pre>`}
+$('#tpause').onclick=e=>{paused=!paused;e.target.textContent=paused?'Resume trace':'Pause trace';e.target.classList.toggle('on',paused)};
+$('#tproto').onchange=drawTrace;$('#tsel').onchange=drawTrace;
+
+/* ---------- 3D bench ---------- */
+const bench=$('#bench'),c3=$('#c3'),tip=$('#tip');let sel='bms',view='3d',R3=null;
+function init3d(){if(!window.THREE)return null;const T=THREE;
+ const rend=new T.WebGLRenderer({canvas:c3,antialias:true,alpha:true,powerPreference:'high-performance'});rend.setPixelRatio(Math.min(devicePixelRatio,2));
+ const scene=new T.Scene(),cam=new T.PerspectiveCamera(38,1,0.1,100);cam.position.set(4.4,3.1,4.6);
+ const ctl=T.OrbitControls?new T.OrbitControls(cam,c3):null;if(ctl){ctl.target.set(0.1,0.35,0);ctl.enableDamping=true;ctl.maxPolarAngle=1.45;ctl.minDistance=2.5;ctl.maxDistance=12;ctl.update()}
+ scene.add(new T.HemisphereLight(0xffffff,0x445055,0.85));const dl=new T.DirectionalLight(0xffffff,0.85);dl.position.set(3,6,4);scene.add(dl);
+ const grid=new T.GridHelper(10,40,0x7f9196,0x7f9196);grid.material.opacity=0.22;grid.material.transparent=true;scene.add(grid);
+ const pick=[],byId={};const reg=(m,id)=>{m.userData.id=id;pick.push(m);(byId[id]=byId[id]||[]).push(m);return m};
+ const mat=c=>new T.MeshStandardMaterial({color:c,metalness:0.35,roughness:0.55});
+ const box=(s,p,c,id)=>{const m=new T.Mesh(new T.BoxGeometry(...s),mat(c));m.position.set(...p);scene.add(m);if(id)reg(m,id);return m};
+ [-0.55,0.55].forEach(z=>box([4.5,0.08,0.09],[0,0.42,z],0x80888c));[-1.95,-0.95,0.95,1.95].forEach(x=>box([0.08,0.07,1.2],[x,0.42,0],0x80888c));
+ box([1.3,0.03,1.0],[0.25,0.74,0],0x9aa4a8);box([0.8,0.03,0.6],[-1.1,0.78,-0.35],0x9aa4a8);
+ COMP.forEach(c=>{if(c.s){const m=box(c.s,c.p,c.col,c.id);if(c.id==='bms'){const e=new T.LineSegments(new T.EdgesGeometry(m.geometry),new T.LineBasicMaterial({color:0x9fd3d6}));m.add(e);for(let i=1;i<6;i++){const l=box([0.01,0.17,1.3],[-1.15+i*0.383,0.3,0],0x9fd3d6);l.material=l.material.clone()}}}});
+ const motors={};['mcuf','mcur'].forEach(id=>{const c=CM[id];const g=new T.CylinderGeometry(0.19,0.19,0.5,28);g.rotateX(Math.PI/2);const m=new T.Mesh(g,mat(c.col));m.position.set(...c.p);scene.add(m);reg(m,id);reg(box([0.32,0.12,0.3],[c.p[0]+(c.p[0]>0?-0.12:0.12),0.6,0],0x2f3a3e),id);motors[id]=m;
+  const sg=new T.CylinderGeometry(0.03,0.03,1.5,10);sg.rotateX(Math.PI/2);const sh=new T.Mesh(sg,mat(0x5c6468));sh.position.set(c.p[0],0.35,0);scene.add(sh)});
+ const rg=new T.CylinderGeometry(0.045,0.045,1.35,12);rg.rotateX(Math.PI/2);const rack=new T.Mesh(rg,mat(0x6b7378));rack.position.set(...CM.eps.p);scene.add(rack);reg(rack,'eps');
+ const wheels=[];[[1.45,0.85],[1.45,-0.85],[-1.45,0.85],[-1.45,-0.85]].forEach(([x,z])=>{const grp=new T.Group();grp.position.set(x,0.35,z);scene.add(grp);
+  const tg=new T.CylinderGeometry(0.35,0.35,0.25,36);tg.rotateX(Math.PI/2);const tyre=new T.Mesh(tg,mat(0x1d2124));tyre.material.roughness=0.9;
+  const rmg=new T.CylinderGeometry(0.22,0.22,0.26,10);rmg.rotateX(Math.PI/2);const rim=new T.Mesh(rmg,mat(0xaab3b7));const spin=new T.Group();spin.add(tyre,rim);grp.add(spin);
+  const dg=new T.CylinderGeometry(0.19,0.19,0.03,24);dg.rotateX(Math.PI/2);const disc=new T.Mesh(dg,mat(0x8a8f92));disc.position.z=z>0?-0.17:0.17;grp.add(disc);
+  const cal=new T.Mesh(new T.BoxGeometry(0.1,0.16,0.07),mat(0x9b2c2c));cal.position.set(0.12,0.12,z>0?-0.17:0.17);grp.add(cal);reg(cal,'esc');reg(disc,'esc');
+  wheels.push({grp,spin,front:x>0})});
+ const curves={};const LC={'1000BASE-T1':0x0b8d95,'100BASE-T1':0x5fb7bc,'CAN-FD':0xd08a2a};
+ LINKS.forEach(l=>{if(!CM[l.a]||!CM[l.b])return;const a=new T.Vector3(...CM[l.a].p),b=new T.Vector3(...CM[l.b].p);if(l.b==='bms')b.y=0.4;if(l.b==='mcuf'||l.b==='mcur')b.y=0.62;const mid=a.clone().lerp(b,0.5);mid.y=Math.max(a.y,b.y)+0.22;
+  const cv=new T.QuadraticBezierCurve3(a,mid,b);curves[l.id]=cv;const ln=new T.Line(new T.BufferGeometry().setFromPoints(cv.getPoints(24)),new T.LineBasicMaterial({color:LC[l.phy]||0x888888}));scene.add(ln);l.line=ln});
+ const pool=[];for(let i=0;i<48;i++){const m=new T.Mesh(new T.SphereGeometry(0.028,10,8),new T.MeshBasicMaterial({color:0x14c3cc}));m.visible=false;scene.add(m);pool.push({m,live:false})}
+ const ray=new T.Raycaster(),mv=new T.Vector2();
+ const hit=e=>{const r=c3.getBoundingClientRect();mv.x=(e.clientX-r.left)/r.width*2-1;mv.y=-(e.clientY-r.top)/r.height*2+1;ray.setFromCamera(mv,cam);const h=ray.intersectObjects(pick,false)[0];return h?h.object.userData.id:null};
+ let down=null;c3.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
+ c3.addEventListener('pointerup',e=>{if(down&&Math.hypot(e.clientX-down[0],e.clientY-down[1])<6){const id=hit(e);if(id)select(id)}down=null});
+ c3.addEventListener('pointermove',e=>{if(e.pointerType!=='mouse')return;const id=hit(e);const r=bench.getBoundingClientRect();if(id){tip.style.display='block';tip.textContent=CM[id].n;tip.style.left=(e.clientX-r.left+12)+'px';tip.style.top=(e.clientY-r.top+12)+'px';c3.style.cursor='pointer'}else{tip.style.display='none';c3.style.cursor='grab'}});
+ c3.addEventListener('pointerleave',()=>tip.style.display='none');
+ const size=()=>{const w=bench.clientWidth,h=bench.clientHeight;rend.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()};const ro3=new ResizeObserver(size);ro3.observe(bench);size();
+ const gl=rend.getContext();let gpu='WebGL';try{const ex=gl.getExtension('WEBGL_debug_renderer_info');gpu=ex?gl.getParameter(ex.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)}catch(e){}
+ return{T,rend,scene,cam,ctl,byId,wheels,curves,pool,motors,gpu,gl2:typeof WebGL2RenderingContext!=='undefined'&&gl instanceof WebGL2RenderingContext}}
+function pulse(path,proto){if(!R3||view!=='3d'||document.hidden)return;const col={'SOME/IP':0x14c3cc,'CAN-FD':0xf0a54b,'SOME/IP-SD':0x8fb3ff,'gPTP':0xbbbbbb,DoIP:0xff6e9c,UDS:0xff6e9c,XCP:0xa98bff}[proto]||0xffffff;
+ for(let i=0;i<path.length-1;i++){const l=linkFor(path[i],path[i+1]);if(!l||!R3.curves[l.id])continue;const p=R3.pool.find(p=>!p.live);if(!p)return;p.live=true;p.cv=R3.curves[l.id];p.rev=l.a!==path[i];p.u=-i*0.9;p.m.material.color.setHex(col)}}
+function paint3d(dt){if(!R3)return;const T=R3.T;
+ R3.wheels.forEach(w=>{w.spin.rotation.z=-S.wrot;if(w.front)w.grp.rotation.y=S.steer*450/P.EPS_RACK_RATIO*Math.PI/180});
+ R3.pool.forEach(p=>{if(!p.live)return;p.u+=dt*2.2;if(p.u>1){p.live=false;p.m.visible=false;return}if(p.u<0){p.m.visible=false;return}p.m.visible=true;p.m.position.copy(p.cv.getPoint(p.rev?1-p.u:p.u))});
+ const hot=clamp((S.Tcell-30)/25,0,1);R3.byId.bms[0].material.color.setRGB(0.12+hot*0.7,0.36-hot*0.12,0.38-hot*0.3);
+ for(const id in R3.byId)R3.byId[id].forEach(m=>{m.material.emissive&&m.material.emissive.setHex(id===sel?0x05343a:0x000000)});
+ R3.ctl&&R3.ctl.update();R3.rend.render(R3.scene,R3.cam)}
+
+/* ---------- 2D topology ---------- */
+function build2d(){const lc={'1000BASE-T1':'var(--teal)','100BASE-T1':'var(--teal)','CAN-FD':'var(--amb)'};
+ let s=`<rect x="40" y="60" width="930" height="340" rx="46" fill="none" stroke="var(--rule)" stroke-width="2"/><rect x="240" y="150" width="440" height="160" rx="10" fill="var(--tealbg)"/><text x="250" y="300" font-size="13" fill="var(--mut)">HV battery 96s · 80 kWh</text>`;
+ [[760,22],[760,398],[145,22],[145,398]].forEach(([x,y])=>s+=`<rect x="${x}" y="${y}" width="96" height="40" rx="10" fill="var(--ink)" opacity=".75"/>`);
+ s+=`<text x="975" y="50" font-size="12" text-anchor="end" fill="var(--mut)">Front →</text>`;
+ LINKS.forEach(l=>{if(!CM[l.a]||!CM[l.b])return;const[a,b]=[CM[l.a].xy,CM[l.b].xy];s+=`<line id="l2-${l.id}" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${lc[l.phy]}" stroke-width="${l.phy==='1000BASE-T1'?4:2.5}" stroke-dasharray="${l.phy==='CAN-FD'?'6 5':'none'}"/>`});
+ COMP.forEach(c=>{const[x,y]=c.xy;s+=`<g class="n2" data-id="${c.id}" style="cursor:pointer" tabindex="0" role="button" aria-label="${c.n}"><rect id="n2-${c.id}" x="${x-44}" y="${y-22}" width="88" height="44" rx="9" fill="var(--bg)" stroke="var(--rule)" stroke-width="2"/><text x="${x}" y="${y-3}" text-anchor="middle" font-size="14" font-weight="600" fill="var(--ink)">${c.sn}</text><text id="v2-${c.id}" x="${x}" y="${y+14}" text-anchor="middle" font-size="12" fill="var(--mut)"></text></g>`});
+ s+=`<g font-size="12" fill="var(--mut)"><line x1="50" y1="440" x2="80" y2="440" stroke="var(--teal)" stroke-width="4"/><text x="86" y="444">1000BASE-T1</text><line x1="190" y1="440" x2="220" y2="440" stroke="var(--teal)" stroke-width="2.5"/><text x="226" y="444">100BASE-T1</text><line x1="320" y1="440" x2="350" y2="440" stroke="var(--amb)" stroke-width="2.5" stroke-dasharray="6 5"/><text x="356" y="444">CAN-FD + SecOC</text></g>`;
+ $('#s2').innerHTML=s;$$('.n2').forEach(g=>{g.onclick=()=>select(g.dataset.id);g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(g.dataset.id)}}})}
+const V2={hpc:()=>`load ${(S.hpcLoad*100).toFixed(0)} %`,gw:()=>`${fps} fr/s`,vcu:()=>`${(S.v*3.6).toFixed(0)} km/h`,zcf:()=>'link up',zcr:()=>F.linkR?'LINK DOWN':'link up',bms:()=>`${(S.socShown*100).toFixed(1)} %`,mcuf:()=>`${S.tF.toFixed(0)} Nm`,mcur:()=>`${S.tR.toFixed(0)} Nm`,esc:()=>`${S.bar.toFixed(0)} bar`,eps:()=>`${(S.steer*450).toFixed(0)}°`,obc:()=>`${S.Pchg.toFixed(1)} kW`,tms:()=>`${S.Tcool.toFixed(0)} °C`,tcu:()=>LM['tcu-cloud'].on?'online':'no TLS',adas:()=>'3 objects'};
+function paint2d(){COMP.forEach(c=>{const t=$('#v2-'+c.id);if(t)t.textContent=V2[c.id]();const r=$('#n2-'+c.id);r.setAttribute('stroke',c.id===sel?'var(--teal)':dtcs.some(d=>d.ecu===c.id&&d.active)?'var(--bad)':'var(--rule)');r.setAttribute('stroke-width',c.id===sel?3.5:2)});
+ LINKS.forEach(l=>{const e=$('#l2-'+l.id);if(e)e.setAttribute('opacity',(F.linkR&&(l.id==='gw-zcr'||l.a==='zcr'))?0.15:1)})}
+
+/* ---------- VSS signals ---------- */
+const VSS=[['Vehicle.Speed','km/h',()=>S.v*3.6,'hpc'],['Vehicle.TraveledDistance','km',()=>S.odo/1000,'hpc'],['Vehicle.Chassis.Accelerator.PedalPosition','%',()=>S.thr*100,'vcu'],['Vehicle.Private.VCU.ActiveLimiter','',()=>S.limiter,'vcu'],
+ ['Vehicle.Powertrain.TractionBattery.StateOfCharge.Displayed','%',()=>S.socShown*100,'bms'],['Vehicle.Powertrain.TractionBattery.CurrentVoltage','V',()=>S.V,'bms'],['Vehicle.Powertrain.TractionBattery.CurrentCurrent','A',()=>S.I,'bms'],['Vehicle.Powertrain.TractionBattery.CurrentPower','kW',()=>S.P,'bms'],['Vehicle.Powertrain.TractionBattery.Temperature.Max','°C',()=>S.Tcell,'bms'],
+ ['Vehicle.Powertrain.ElectricMotor.Front.Torque','Nm',()=>S.tF,'mcuf'],['Vehicle.Powertrain.ElectricMotor.Front.Speed','rpm',()=>S.rpm,'mcuf'],['Vehicle.Powertrain.ElectricMotor.Front.Inverter.Temperature','°C',()=>S.TinvF,'mcuf'],
+ ['Vehicle.Powertrain.ElectricMotor.Rear.Torque','Nm',()=>S.tR,'mcur'],['Vehicle.Powertrain.ElectricMotor.Rear.Speed','rpm',()=>S.rpm,'mcur'],['Vehicle.Powertrain.ElectricMotor.Rear.Inverter.Temperature','°C',()=>S.TinvR,'mcur'],
+ ['Vehicle.Chassis.Brake.PedalPosition','%',()=>S.brk*100,'esc'],['Vehicle.Private.Brake.CircuitPressure','bar',()=>S.bar,'esc'],['Vehicle.Private.Brake.RegenPower','kW',()=>S.regen,'esc'],
+ ['Vehicle.Chassis.SteeringWheel.Angle','°',()=>S.steer*450,'eps'],['Vehicle.Powertrain.TractionBattery.Charging.IsCharging','',()=>S.charging,'obc'],['Vehicle.Powertrain.TractionBattery.Charging.ChargeRate','kW',()=>S.Pchg,'obc'],
+ ['Vehicle.Private.Thermal.CoolantTemperature','°C',()=>S.Tcool,'tms'],['Vehicle.Private.Gateway.FramesPerSecond','fr/s',()=>fps,'gw'],['Vehicle.Private.HPC.CpuLoad','%',()=>S.hpcLoad*100,'hpc'],['Vehicle.Connectivity.IsConnectivityAvailable','',()=>LM['tcu-cloud'].on,'tcu'],['Vehicle.ADAS.ObstacleDetection.IsEnabled','',()=>true,'adas']];
+const fmt=v=>typeof v==='number'?(Math.abs(v)>=100?v.toFixed(0):v.toFixed(Math.abs(v)>=10?1:2)):String(v);
+function drawVss(){$('#vssb').innerHTML=VSS.map(([p,u,f,e])=>`<tr><td class="m">${p}</td><td class="n">${fmt(f())} ${u}</td><td>${CM[e].sn}</td></tr>`).join('')}
+
+/* ---------- Inspector ---------- */
+function select(id){sel=id;drawInsp();if(!R3)paint2d();$("#dtgt").value=id;drawDiagState()}
+function drawInsp(){const c=CM[sel];const par=parent(c.id),L=par?linkFor(c.id,par):null;const pars=PDEF.filter(p=>p.ecu===c.id);
+ $('#insp').innerHTML=`<div class="card"><h2>${c.n}</h2><div class="note" style="margin-top:0">${c.role}</div>
+ <div class="kv"><span>DoIP logical addr</span><span class="mono">0x${hx(c.la,4)}</span><span>IP address</span><span class="mono">${c.ip}</span><span>Uplink</span><span>${L?`${L.phy} to ${CM[par].sn}`:'Backbone root'}</span><span>Protection</span><span>${L?(L.on?`<span class="tag t">${L.sec}</span>`:'<span class="tag r">off</span>'):'<span class="tag t">MACsec</span>'}</span></div>
+ <h3>Live signals</h3><div class="kv" id="ilive">${VSS.filter(v=>v[3]===c.id).map((v,i)=>`<span>${v[0].split('.').slice(-2).join('.')}</span><span class="mono" data-lv="${VSS.indexOf(v)}"></span>`).join('')||'<span class="mut">No signals</span><span></span>'}</div>
+ <h3>Calibration (XCP on Ethernet)</h3>
+ <table class="cal"><tbody>${pars.map(p=>`<tr><td><div class="nm">${p.k}</div><div class="d">${p.d} · ${p.min}–${p.max} ${p.u} · <span class="mono">0x${hx(p.addr,8)}</span></div><input type="range" data-k="${p.k}" min="${p.min}" max="${p.max}" step="${p.step}" value="${P[p.k]}" aria-label="${p.k}"></td><td class="n"><b data-kv="${p.k}">${P[p.k]}</b> ${p.u}<br><button class="sm" data-rs="${p.k}" ${P[p.k]===p.def?'disabled':''}>Reset</button></td></tr>`).join('')}</tbody></table>
+ <h3>TARA (ISO/SAE 21434)</h3><table class="stack"><thead><tr><th>Asset</th><th>Threat scenario</th><th>CAL</th></tr></thead><tbody>${c.tara.map(t=>`<tr><td>${t[0]}</td><td>${t[1]}</td><td>${t[2]}</td></tr>`).join('')}</tbody></table>
+ <h3>Active DTCs</h3><div id="idtc"></div></div>`;
+ $$('#insp input[type=range]').forEach(r=>{r.oninput=()=>{P[r.dataset.k]=+r.value;$(`[data-kv="${r.dataset.k}"]`).textContent=+r.value;drawImpact()};r.onchange=()=>{saveP();xcpWrite(r.dataset.k);drawInsp();drawA2L()}});
+ $$('#insp [data-rs]').forEach(b=>b.onclick=()=>{P[b.dataset.rs]=PM[b.dataset.rs].def;saveP();xcpWrite(b.dataset.rs);drawInsp();drawImpact();drawA2L()});
+ liveInsp()}
+function liveInsp(){$$('#ilive [data-lv]').forEach(e=>{const v=VSS[+e.dataset.lv];e.textContent=fmt(v[2]())+' '+v[1]});const d=dtcs.filter(x=>x.ecu===sel);const el=$('#idtc');if(el)el.innerHTML=d.length?d.map(x=>`<div class="${x.active?'bad':'mut'}">${x.code} ${x.desc} (${x.active?'active':'stored'})</div>`).join(''):'<span class="mut">None</span>'}
+function xcpWrite(k){const p=PM[k],c=CM[p.ecu],v=new Float32Array([P[k]]),b=[...new Uint8Array(v.buffer)].reverse();
+ const path=pathTo('gw',p.ecu);emit({link:'tester-gw',proto:'XCP',src:'tester',dst:p.ecu,info:`SET_MTA 0x${hx(p.addr,8)} · DOWNLOAD ${k} = ${P[k]}`,bytes:[0xF6,0,0,0,...H(p.addr,4),0xF0,4,...b],fields:[['Transport','XCP on UDP 5555 (ASAM XCP 1.5)'],['Command','SET_MTA + DOWNLOAD (0xF6, 0xF0)'],['Address',`0x${hx(p.addr,8)}`],['Value',`${P[k]} ${p.u} (FLOAT32_IEEE)`],['Target',`${c.n}${c.ip.startsWith('—')?' via zonal XCP-on-CAN bridge':''}`]],path:['gw',...path.slice(1)]})}
+$('#resetAll').onclick=()=>{PDEF.forEach(p=>P[p.k]=p.def);saveP();drawInsp();drawImpact();drawA2L()};
+
+/* ---------- Diagnostics (UDS over DoIP) ---------- */
+const NRC={0x11:'serviceNotSupported',0x12:'subFunctionNotSupported',0x13:'incorrectMessageLength',0x24:'requestSequenceError',0x31:'requestOutOfRange',0x33:'securityAccessDenied',0x35:'invalidKey',0x36:'exceededNumberOfAttempts',0x37:'requiredTimeDelayNotExpired',0x7E:'subFunctionNotSupportedInActiveSession',0x7F:'serviceNotSupportedInActiveSession'};
+const DS={};const ds=e=>DS[e]=DS[e]||{session:1,unlocked:false,seed:0,tries:0,lock:0,chal:null};
+const asc=s=>[...s].map(c=>c.charCodeAt(0));
+const LIVE={bms:{0x4001:['SOC',()=>S.socShown*100,100,'%'],0x4002:['Pack voltage',()=>S.V,10,'V'],0x4003:['Cell max temp',()=>S.Tcell+40,10,'°C +40']},mcuf:{0x4101:['Motor speed',()=>S.rpm,1,'rpm'],0x4102:['Torque',()=>S.tF,10,'Nm'],0x4103:['Inverter temp',()=>S.TinvF+40,10,'°C +40']},mcur:{0x4101:['Motor speed',()=>S.rpm,1,'rpm'],0x4102:['Torque',()=>S.tR,10,'Nm'],0x4103:['Inverter temp',()=>S.TinvR+40,10,'°C +40']},esc:{0x4201:['Brake pressure',()=>S.bar,10,'bar'],0x4202:['Regen power',()=>S.regen,10,'kW']},vcu:{0x4301:['Vehicle speed',()=>S.v*3.6,100,'km/h']},obc:{0x4401:['Charge power',()=>S.Pchg,100,'kW']},tms:{0x4501:['Coolant temp',()=>S.Tcool+40,10,'°C +40']}};
+function readDID(e,did){const c=CM[e];if(did===0xF190)return{b:asc('XSDV0PLAT00000042'),t:'VIN = XSDV0PLAT00000042'};if(did===0xF18C){const s=`SN-${hx(c.la,4)}-26-0042`;return{b:asc(s),t:'ECU serial = '+s}};if(did===0xF195)return{b:asc('SW 3.2.1'),t:'Software version = SW 3.2.1'};if(did===0xF187){const s=`SDV-${c.sn.replace(' ','').toUpperCase()}-A01`;return{b:asc(s),t:'Part number = '+s}}
+ const L=LIVE[e]&&LIVE[e][did];if(L){const v=L[1]()*L[2];return{b:u16(v),t:`${L[0]} = ${(v/L[2]).toFixed(2)} (raw ${Math.round(v)}, ${L[3]})`}}return null}
+const dtcB=code=>{const L={P:0,C:1,B:2,U:3}[code[0]];const n=parseInt(code.slice(1),16);return[(L<<6)|(n>>8&0x3F),n&255,0]};
+function uds(e,q){const st=ds(e),sid=q[0],no=n=>[0x7F,sid,n];if(F.linkR&&REAR.includes(e))return null;
+ switch(sid){
+  case 0x10:{if(q.length!==2)return no(0x13);const s=q[1]&0x7F;if(![1,2,3].includes(s))return no(0x12);if(s===2&&st.session!==3)return no(0x7E);st.session=s;if(s===1)st.unlocked=false;return[0x50,s,0,0x32,1,0xF4]}
+  case 0x3E:return[0x7E,0];
+  case 0x11:st.session=1;st.unlocked=false;return[0x51,q[1]||1];
+  case 0x22:{if(q.length!==3)return no(0x13);const r=readDID(e,q[1]<<8|q[2]);return r?[0x62,q[1],q[2],...r.b]:no(0x31)}
+  case 0x2E:{if(q.length<4)return no(0x13);if(st.session===1)return no(0x7F);if(!st.unlocked)return no(0x33);if((q[1]<<8|q[2])!==0xF198)return no(0x31);return[0x6E,q[1],q[2]]}
+  case 0x27:{if(st.session===1)return no(0x7F);if(Date.now()<st.lock)return no(0x37);if(q[1]===1){if(st.unlocked)return[0x67,1,0,0,0,0];st.seed=(Math.random()*0xFFFFFFFF)>>>0||1;return[0x67,1,...H(st.seed,4)]}
+   if(q[1]===2){if(!st.seed)return no(0x24);if(q.length!==6)return no(0x13);const k=((q[2]<<24)|(q[3]<<16)|(q[4]<<8)|q[5])>>>0;if(k===((st.seed^0xA5C3F00F)>>>0)){st.unlocked=true;st.tries=0;st.seed=0;return[0x67,2]}st.tries++;if(st.tries>=3){st.lock=Date.now()+10000;st.tries=0;st.seed=0;idsEv('high',`Repeated invalid SecurityAccess keys on ${CM[e].sn} (0x${hx(CM[e].la,4)}), 10 s lockout`);return no(0x36)}return no(0x35)}return no(0x12)}
+  case 0x29:{if(st.session===1)return no(0x7F);if(q[1]===1){st.chal=Array.from({length:16},()=>Math.random()*256|0);return[0x69,1,0x11,0,16,...st.chal]}if(q[1]===3){if(!st.chal)return no(0x24);st.unlocked=true;st.chal=null;return[0x69,3,0x12]}return no(0x12)}
+  case 0x19:{if(q[1]===2){const l=dtcs.filter(d=>d.ecu===e&&(d.status&(q[2]??0xFF)));return[0x59,2,0xFF,...l.flatMap(d=>[...dtcB(d.code),d.status])]}if(q[1]===1){const n=dtcs.filter(d=>d.ecu===e).length;return[0x59,1,0xFF,1,0,n]}return no(0x12)}
+  case 0x14:dtcs=dtcs.filter(d=>d.ecu!==e||d.active);return[0x54];
+  case 0x31:{if(q.length<4)return no(0x13);if(q[1]!==1&&q[1]!==3)return no(0x12);const rid=q[2]<<8|q[3];if(e==='bms'&&rid===0x0203){if(st.session===1)return no(0x7F);return[0x71,q[1],q[2],q[3],q[1]===1?0:2]}if(rid===0xFF00){if(st.session!==2)return no(0x7F);if(!st.unlocked)return no(0x33);return[0x71,1,0xFF,0,0]}return no(0x31)}
+  case 0x85:if(st.session===1)return no(0x7F);return[0xC5,q[1]];
+  default:return no(0x11)}}
+function explain(e,q,r){if(!r)return'No response (P2 timeout, ECU unreachable)';if(r[0]===0x7F)return`Negative: NRC 0x${hx(r[2],2)} ${NRC[r[2]]||''}`;
+ switch(r[0]){case 0x50:return`Session ${({1:'default',2:'programming',3:'extended'})[r[1]]}, P2 50 ms, P2* 5 s`;case 0x62:return readDID(e,q[1]<<8|q[2])?.t||'';case 0x67:return r[1]===1?(r.length>2&&r.slice(2).some(x=>x)?`Seed 0x${hexs(r.slice(2)).replace(/ /g,'')}`:'Already unlocked'):'Security access granted';
+  case 0x69:return r[1]===1?'Certificate verified, challenge issued':'Proof of ownership verified, authenticated';case 0x59:{if(r[1]===1)return`${r[5]} DTC(s)`;const n=(r.length-3)/4;return n?`${n} DTC(s): `+dtcs.filter(d=>d.ecu===e).map(d=>`${d.code} st 0x${hx(d.status,2)}`).join(', '):'No DTCs match the mask'}
+  case 0x54:return'DTCs cleared (active faults will re-set)';case 0x71:return'Routine accepted';case 0x51:return'ECU reset, back to default session';case 0x6E:return'Write accepted';case 0x7E:return'Tester present OK';case 0xC5:return'DTC setting control OK'}return''}
+const con=[];
+function logc(cls,txt){con.push(`<div class="${cls}">${esc(txt)}</div>`);if(con.length>200)con.shift();const el=$('#dcon');el.innerHTML=con.join('');el.scrollTop=el.scrollHeight}
+function send(e,q){const rem=$('#drem').checked,c=CM[e],ta=c.la,sa=rem?0x0E00:0x0E80;
+ const doip=pl=>[2,0xFD,0x80,0x01,...H(pl.length+4,4),...H(sa,2),...H(ta,2),...pl];const p=pathTo('gw',e);
+ if(rem){if(!LM['tcu-cloud'].on)idsEv('high','Remote diagnostic request over unencrypted telematics link');emit({link:'tcu-cloud',proto:'MQTT',src:'cloud',dst:'tcu',info:`PUBLISH diag/request → 0x${hx(ta,4)}`,bytes:[0x32,...q],fields:[['Topic',`vehicle/XSDV0PLAT00000042/diag/req`],['UDS',hexs(q)]]});emit({link:'gw-tcu',proto:'DoIP',src:'tcu',dst:e,info:`DiagnosticMessage 0x0E00 → 0x${hx(ta,4)}`,bytes:doip(q),fields:[['DoIP header','v2 (ISO 13400-2:2019), type 0x8001'],['Source / target',`0x0E00 / 0x${hx(ta,4)}`],['UDS',hexs(q)]],path:['tcu','gw',...p.slice(1)]})}
+ else emit({link:'tester-gw',proto:'DoIP',src:'tester',dst:e,info:`DiagnosticMessage 0x0E80 → 0x${hx(ta,4)}`,bytes:doip(q),fields:[['DoIP header','v2 (ISO 13400-2:2019), type 0x8001'],['Transport','TCP 3496 (DoIP over TLS 1.3)'],['Source / target',`0x0E80 / 0x${hx(ta,4)}`],['UDS',hexs(q)]],path:['gw',...p.slice(1)]});
+ const r=uds(e,q);logc('',`→ ${c.sn}  ${hexs(q)}`);logc(r&&r[0]!==0x7F?'ok':'bad',`← ${r?hexs(r):'—'}   ${explain(e,q,r)}`);
+ if(r)emit({link:rem?'gw-tcu':'tester-gw',proto:'DoIP',src:e,dst:rem?'tcu':'tester',info:`DiagnosticMessage 0x${hx(ta,4)} → 0x${hx(sa,4)} (${r[0]===0x7F?'NRC':'positive'})`,bytes:doip(r),fields:[['UDS response',hexs(r)],['Meaning',explain(e,q,r)]]});
+ drawDiagState();drawDtc();return r}
+const parseHex=s=>(s.replace(/0x/gi,'').replace(/[^0-9a-f]/gi,'').match(/../g)||[]).map(x=>parseInt(x,16));
+function drawDiagState(){const st=ds($('#dtgt').value);$('#dsess').textContent=({1:'Default session',2:'Programming session',3:'Extended session'})[st.session];$('#dsec').textContent=st.unlocked?'Unlocked':'Locked';$('#dsec').className='tag '+(st.unlocked?'t':'');
+ const e=$('#dtgt').value,rem=$('#drem').checked;$('#dpath').textContent='Path: '+(rem?'Backend → MQTT over TLS 1.3 → TCU (0x0E00) → ':'Tester (0x0E80) → DoIP over TLS on OBD → ')+pathTo('gw',e).map(x=>CM[x].sn).join(' → ')+(CM[e].ip.startsWith('—')?' (ISO-TP on CAN-FD)':'')}
+$('#dtgt').innerHTML=COMP.map(c=>`<option value="${c.id}">${c.sn} · 0x${hx(c.la,4)}</option>`).join('');
+$('#dtgt').onchange=drawDiagState;$('#drem').onchange=drawDiagState;
+$('#dform').onsubmit=e=>{e.preventDefault();const q=parseHex($('#din').value);if(q.length)send($('#dtgt').value,q);$('#din').value=''};
+const QB=[['10 03','Extended session'],['22 F1 90','Read VIN'],['22 40 01','Live DID 0x4001'],['19 02 FF','Read DTCs'],['14 FF FF FF','Clear DTCs'],['27 01','Request seed'],['key','Send key'],['auth','Authenticate (0x29)'],['31 01 02 03','Cell balancing'],['10 02','Programming session'],['11 01','ECU reset'],['3E 00','Tester present']];
+$('#dqb').innerHTML=QB.map(([c,l])=>`<button class="sm" data-q="${c}">${l}</button>`).join('');
+$('#dqb').onclick=ev=>{const b=ev.target.closest('[data-q]');if(!b)return;const e=$('#dtgt').value,st=ds(e),q=b.dataset.q;
+ if(q==='key'){if(!st.seed){logc('mut','Request a seed first (27 01).');return}send(e,[0x27,2,...H((st.seed^0xA5C3F00F)>>>0,4)])}
+ else if(q==='auth'){if(st.session===1)send(e,[0x10,3]);send(e,[0x29,1,0,0,0x01,0x2C]);send(e,[0x29,3,0,0x40])}
+ else send(e,parseHex(q))};
+function drawDtc(){$('#dtcb').innerHTML=dtcs.length?dtcs.map(d=>`<tr><td class="m">${d.code}</td><td>${CM[d.ecu].sn}</td><td>${d.desc}</td><td class="${d.active?'bad':'mut'}">0x${hx(d.status,2)} ${d.active?'active':'stored'}</td></tr>`).join(''):'<tr><td colspan="4" class="mut">Fault memory empty</td></tr>'}
+const FL=[['cellHot','Cell overtemperature (BMS)','Adds 30 kW heat in the pack; watch BMS_T_DERATE limit power'],['invOC','Rear inverter overcurrent','Rear axle goes to limp mode, front carries all torque'],['wss','Front-left wheel-speed sensor lost','ESC disables regen, friction braking only'],['linkR','Rear zone Ethernet link down','gw–zcr link lost: rear motor and BMS unreachable']];
+$('#faults').innerHTML=FL.map(([k,n,d])=>`<label class="row" style="margin:6px 0;align-items:flex-start"><span class="sw"><input type="checkbox" data-f="${k}"><span></span></span><span><b style="font-weight:500">${n}</b><br><span class="note">${d}</span></span></label>`).join('');
+$$('[data-f]').forEach(i=>i.onchange=()=>{F[i.dataset.f]=i.checked;if(i.dataset.f==='linkR'&&i.checked)idsEv('high','Link supervision: gw–zcr lost, SOME/IP-SD services 0x1101, 0x1202 expired')});
+
+/* ---------- Security ---------- */
+function drawSec(){$('#secb').innerHTML=LINKS.map(l=>`<tr><td>${CM[l.a]?.sn||l.a} – ${CM[l.b]?.sn||(l.b==='cloud'?'Backend':l.b)}</td><td>${l.phy}</td><td>${l.sec}</td><td><span class="sw"><input type="checkbox" data-l="${l.id}" ${l.on?'checked':''} aria-label="Protection ${l.id}"><span></span></span></td><td class="n" data-ok="${l.id}">${l.ok}</td><td class="n ${l.fail?'bad':''}" data-fl="${l.id}">${l.fail}</td></tr>`).join('');
+ $$('[data-l]').forEach(i=>i.onchange=()=>{LM[i.dataset.l].on=i.checked;idsEv(i.checked?'info':'warn',`Protection ${i.checked?'enabled':'DISABLED'} on ${i.dataset.l}`);drawInsp()})}
+function secCounters(){LINKS.forEach(l=>{const a=$(`[data-ok="${l.id}"]`),b=$(`[data-fl="${l.id}"]`);if(a)a.textContent=l.ok;if(b){b.textContent=l.fail;b.className='n '+(l.fail?'bad':'')}})}
+$('#pki').innerHTML=[['MACsec / MKA','CAK per zone, AES-GCM-128, rekey every 2^30 PN'],['SecOC','Key ID 0x07, CMAC-AES-128, 24-bit MAC, 8-bit freshness'],['TCU device cert','CN=XSDV0PLAT00000042-TCU, ECDSA P-256, valid to 2031-06 (sample)'],['Diag auth (0x29)','Tester role: Workshop, OEM PKI root R2 (sample)'],['HSM','SHE+ / EVITA-medium per ECU, secure boot on']].map(([a,b])=>`<span>${a}</span><span>${b}</span>`).join('');
+const SEVC={high:'bad',warn:'amb',info:'mut'};
+function drawIds(){const el=$('#ids');if(el)el.innerHTML=ids.length?ids.map(e=>`<div><span class="${SEVC[e.sev]}">${e.sev.toUpperCase()}</span> <span class="mut mono">${e.t.toFixed(1)} s</span> ${esc(e.msg)}</div>`).join(''):'<div class="mut">No events yet.</div>'}
+$$('[data-a]').forEach(b=>b.onclick=()=>attack(b.dataset.a));
+function attack(a){const sens=P.HPC_IDS_SENS;
+ if(a==='spoof'){const L1=LM['gw-zcr'],L2=LM['zcr-mcur'],prot=L1.on||L2.on;const s=sip(0x1201,1,1,[...s16(0),...s16(3000)],0x0120);
+  if(prot){const L=L1.on?L1:L2;L.fail++;emit({link:L.id,proto:'SOME/IP',src:'tcu',dst:'mcur',info:'0x1201 TractionTorque.Set (spoofed) DROPPED',bytes:s.bytes,fields:[...s.fields,['Verdict','ICV verification failed, frame discarded']],bad:'✗ ICV fail',path:['tcu','gw','zcr'],force:1});idsEv('warn',`MACsec ICV failure on ${L.id} (forged torque request from TCU), dropped`)}
+  else{S.spoof=1.5;emit({link:'zcr-mcur',proto:'SOME/IP',src:'tcu',dst:'mcur',info:'0x1201 TractionTorque.Set (spoofed) ACCEPTED',bytes:s.bytes,fields:[...s.fields,['torque_rear','300 Nm'],['Verdict','Accepted, no link protection']],bad:'none ⚠',path:['tcu','gw','zcr','mcur'],force:1});
+   sens>=2?idsEv('high','Plausibility: 300 Nm rear torque request without pedal input, source TCU'):idsEv('info','Unprotected torque request accepted. IDS sensitivity too low to flag it')}}
+ if(a==='replay'){const L=LM['zcr-bms'];const b=[...u16(9900),...u16(400*10),...s16(0),...u16(65*10)];
+  if(L.on){L.fail++;emit({link:L.id,proto:'CAN-FD',src:'bms',dst:'zcr',info:'0x1A0 BMS_Status (replayed) DROPPED',bytes:b,fields:[['Verdict','SecOC freshness value stale, MAC mismatch']],bad:'✗ freshness',path:['bms','zcr'],force:1});idsEv('warn','SecOC freshness check failed on zcr–bms (replay), frame dropped')}
+  else{S.replay=4;emit({link:L.id,proto:'CAN-FD',src:'bms',dst:'zcr',info:'0x1A0 BMS_Status (replayed) ACCEPTED',bytes:b,fields:[['SOC','99.00 % (stale)'],['Verdict','Accepted, no SecOC']],bad:'none ⚠',path:['bms','zcr'],force:1});sens>=3?idsEv('high','SOC jumped to 99 %, inconsistent with integrated pack current'):idsEv('info','Replayed BMS frame accepted. Not detected at this IDS sensitivity')}}
+ if(a==='flood'){const rate=5000;for(let i=0;i<6;i++){const s=sip(0xFFFF,0x8100,2,[0xC0,0,0,0]);trace.push({t:S.t,bus:'100BASE-T1',proto:'SOME/IP-SD',src:'tcu',dst:'224.244.224.245',info:'OfferService 0x1101 (flood)',bytes:s.bytes,fields:s.fields,sec:P.GW_RATE_LIMIT<rate?'rate-limited':'none ⚠',bad:P.GW_RATE_LIMIT<rate?'rate-limited':'none ⚠'})}
+  if(P.GW_RATE_LIMIT<rate){LM['gw-tcu'].fail+=rate-P.GW_RATE_LIMIT;idsEv('warn',`Gateway rate limit: ${rate} msg/s SOME/IP-SD from 10.0.0.30, throttled to ${P.GW_RATE_LIMIT}`)}else{S.flood=5;idsEv('high',`HPC CPU saturated by ${rate} msg/s SD flood. GW_RATE_LIMIT (${P.GW_RATE_LIMIT}) is above the attack rate`)}}
+ if(a==='brute'){const e=$('#dtgt').value;if(ds(e).session===1)send(e,[0x10,3]);for(let i=0;i<4;i++){send(e,[0x27,1]);send(e,[0x27,2,...H(Math.random()*0xFFFFFFFF>>>0,4)])};tabTo('diag')}
+ drawTrace()}
+
+/* ---------- Scope ---------- */
+const hist=[];let hT=0;const sc=$('#scope');
+function drawScope(){const W=sc.clientWidth,Hh=sc.clientHeight;if(!W)return;const d=devicePixelRatio||1;sc.width=W*d;sc.height=Hh*d;const g=sc.getContext('2d');g.scale(d,d);
+ const cs=getComputedStyle(document.body),col=n=>cs.getPropertyValue(n).trim()||'#888';g.strokeStyle=col('--rule');g.lineWidth=1;g.fillStyle=col('--mut');g.font='12px Inter,sans-serif';
+ for(let i=0;i<=4;i++){const y=12+(Hh-36)*i/4;g.beginPath();g.moveTo(40,y);g.lineTo(W-8,y);g.stroke();g.fillText(String(200-i*50),6,y+4)}
+ g.fillText('−60 s',40,Hh-8);g.fillText('now',W-34,Hh-8);
+ [['--teal',h=>h[0]],['--amb',h=>h[1]],['--bad',h=>h[2]]].forEach(([c,f])=>{g.strokeStyle=col(c);g.lineWidth=2;g.beginPath();hist.forEach((h,i)=>{const x=40+(W-48)*i/239,y=12+(Hh-36)*(1-clamp(f(h),0,200)/200);i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()})}
+const roS=new ResizeObserver(drawScope);roS.observe(sc);
+
+/* ---------- Compute: GPU sweep ---------- */
+const SW=[['BMS_I_DIS_MAX','Discharge current A',50,800],['MCUF_TQ_MAX','Front torque Nm',0,400],['MCUR_TQ_MAX','Rear torque Nm',0,500],['VCU_V_MAX','Top speed limit km/h',30,250],['MASS','Vehicle mass kg',1500,3000]];
+$('#gx').innerHTML=SW.map((s,i)=>`<option value="${i}">X: ${s[1]}</option>`).join('');$('#gy').innerHTML=SW.map((s,i)=>`<option value="${i}">Y: ${s[1]}</option>`).join('');$('#gx').value=0;$('#gy').value=2;
+const WGSL=`@group(0) @binding(0) var<storage,read> u: array<f32>;
+@group(0) @binding(1) var<storage,read_write> o: array<f32>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3<u32>){
+ let nx=u32(u[0]); let ny=u32(u[1]); let i=id.x; if(i>=nx*ny){return;}
+ var p=array<f32,5>(u[8],u[9],u[10],u[11],u[12]);
+ let fx=f32(i%nx)/f32(nx-1u); let fy=f32(i/nx)/f32(ny-1u);
+ p[u32(u[2])]=u[4]+(u[5]-u[4])*fx; p[u32(u[3])]=u[6]+(u[7]-u[6])*fy;
+ let pb=96.0*(3.3+0.72)*p[0]/1000.0; let m=p[4];
+ var v=0.0; var t=0.0;
+ loop{ if(v>=27.78||t>=30.0){break;}
+  let w=v/0.35*9.0; var tq=p[1]+p[2]; let pm=tq*w/1000.0;
+  if(pm/0.92>pb&&pm>0.0){tq=tq*pb*0.92/pm;} if(v*3.6>=p[3]){tq=0.0;}
+  var f=tq*9.0/0.35; f=min(f,1.05*m*9.81); f=f-(0.4032*v*v+0.011*m*9.81);
+  v=max(0.0,v+f/m*0.005); t=t+0.005; if(tq==0.0&&f<=0.0){t=30.0;break;} }
+ o[i]=t; }`;
+let gdev=null,gpipe=null,gname='';
+async function gpuInit(){if(gdev)return true;if(!navigator.gpu)return false;try{const ad=await navigator.gpu.requestAdapter({powerPreference:'high-performance'});if(!ad)return false;gdev=await ad.requestDevice();const inf=ad.info||{};gname=[inf.vendor,inf.architecture,inf.description].filter(Boolean).join(' ')||'WebGPU adapter';gpipe=gdev.createComputePipeline({layout:'auto',compute:{module:gdev.createShaderModule({code:WGSL}),entryPoint:'main'}});return true}catch(e){gdev=null;return false}}
+async function gpuRun(u,n){const B=GPUBufferUsage,ub=gdev.createBuffer({size:64,usage:B.STORAGE|B.COPY_DST}),ob=gdev.createBuffer({size:n*4,usage:B.STORAGE|B.COPY_SRC}),rb=gdev.createBuffer({size:n*4,usage:B.MAP_READ|B.COPY_DST});
+ gdev.queue.writeBuffer(ub,0,u);const bg=gdev.createBindGroup({layout:gpipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:ub}},{binding:1,resource:{buffer:ob}}]});
+ const en=gdev.createCommandEncoder(),ps=en.beginComputePass();ps.setPipeline(gpipe);ps.setBindGroup(0,bg);ps.dispatchWorkgroups(Math.ceil(n/64));ps.end();en.copyBufferToBuffer(ob,0,rb,0,n*4);gdev.queue.submit([en.finish()]);
+ await rb.mapAsync(GPUMapMode.READ);const r=new Float32Array(rb.getMappedRange().slice(0));rb.unmap();[ub,ob,rb].forEach(b=>b.destroy());return r}
+let wk=null;const NC=Math.max(1,Math.min(navigator.hardwareConcurrency||4,16));
+function cpuRun(u,n){if(!wk){const src=`${launchT.toString()};onmessage=e=>{const{u,a,b}=e.data;const r=new Float32Array(b-a);for(let i=a;i<b;i++){const p=[u[8],u[9],u[10],u[11],u[12]],nx=u[0],ny=u[1];p[u[2]]=u[4]+(u[5]-u[4])*(i%nx)/(nx-1);p[u[3]]=u[6]+(u[7]-u[6])*Math.floor(i/nx)/(ny-1);r[i-a]=launchT(p[0],p[1],p[2],p[3],p[4])}postMessage({a,r},[r.buffer])}`;const url=URL.createObjectURL(new Blob([src],{type:'text/javascript'}));wk=Array.from({length:NC},()=>new Worker(url))}
+ const out=new Float32Array(n),ch=Math.ceil(n/NC);return Promise.all(wk.map((w,j)=>new Promise(res=>{const a=j*ch,b=Math.min(n,a+ch);if(a>=b)return res();w.onmessage=e=>{out.set(e.data.r,e.data.a);res()};w.postMessage({u,a,b})}))).then(()=>out)}
+let heat=null;
+$('#grun').onclick=async()=>{const ax=+$('#gx').value,ay=+$('#gy').value;if(ax===ay){$('#ginfo').textContent='Pick two different parameters.';return}
+ const n0=+$('#gn').value,n=n0*n0,be=$('#gb').value;const base=[P.BMS_I_DIS_MAX,P.MCUF_TQ_MAX,P.MCUR_TQ_MAX,P.VCU_V_MAX,M];
+ const u=new Float32Array(16);u.set([n0,n0,ax,ay,SW[ax][2],SW[ax][3],SW[ay][2],SW[ay][3],...base]);
+ $('#grun').disabled=true;$('#ginfo').textContent='Running '+n.toLocaleString()+' simulations…';
+ let r,where;const t0=performance.now();
+ try{if(be!=='cpu'&&await gpuInit()){r=await gpuRun(u,n);where='GPU · '+gname}else if(be==='gpu'){$('#ginfo').textContent='WebGPU is not available in this browser. Choose Auto or CPU workers.';$('#grun').disabled=false;return}else{r=await cpuRun(u,n);where=`CPU · ${NC} Web Workers`}}
+ catch(e){r=await cpuRun(u,n);where=`CPU · ${NC} Web Workers (GPU failed: ${e.message})`}
+ const ms=performance.now()-t0;heat={r,n0,ax,ay};drawHeat();
+ const ok=[...r].filter(x=>x<30);$('#ginfo').innerHTML=`${n.toLocaleString()} launch simulations (≈${(n*1200/1e6).toFixed(1)} M integration steps) in <b>${ms.toFixed(0)} ms</b> on ${esc(where)}. Fastest ${ok.length?Math.min(...ok).toFixed(2):'—'} s. Dark is quicker, grey never reaches 100 km/h.`;$('#grun').disabled=false};
+const hc=$('#heat');
+function drawHeat(){const W=hc.clientWidth,Hh=hc.clientHeight;if(!W)return;const d=devicePixelRatio||1;hc.width=W*d;hc.height=Hh*d;const g=hc.getContext('2d');g.scale(d,d);const cs=getComputedStyle(document.body);g.fillStyle=cs.getPropertyValue('--mut');g.font='12px Inter,sans-serif';
+ if(!heat){g.fillText('Run a sweep to fill this map.',20,30);return}
+ const{r,n0,ax,ay}=heat,L=52,B=34,pw=W-L-10,ph=Hh-B-10,cw=pw/n0,ch=ph/n0;const ok=[...r].filter(x=>x<30),lo=Math.min(...ok,30),hi=Math.max(...ok,lo+0.1);
+ for(let j=0;j<n0;j++)for(let i=0;i<n0;i++){const t=r[j*n0+i];if(t>=30)g.fillStyle='rgba(128,128,128,.35)';else{const k=(t-lo)/(hi-lo);g.fillStyle=`hsl(184,${55+k*10}%,${18+k*62}%)`}g.fillRect(L+i*cw,10+ph-(j+1)*ch,Math.ceil(cw)+0.5,Math.ceil(ch)+0.5)}
+ g.fillStyle=cs.getPropertyValue('--mut');g.fillText(SW[ax][2],L,Hh-18);g.textAlign='right';g.fillText(SW[ax][3],W-10,Hh-18);g.textAlign='center';g.fillText(SW[ax][1],L+pw/2,Hh-4);g.textAlign='right';g.fillText(SW[ay][3],L-6,20);g.fillText(SW[ay][2],L-6,10+ph);g.textAlign='left';
+ const cur=[P.BMS_I_DIS_MAX,P.MCUF_TQ_MAX,P.MCUR_TQ_MAX,P.VCU_V_MAX,M],cx=L+pw*(cur[ax]-SW[ax][2])/(SW[ax][3]-SW[ax][2]),cy=10+ph*(1-(cur[ay]-SW[ay][2])/(SW[ay][3]-SW[ay][2]));
+ g.strokeStyle=cs.getPropertyValue('--bad');g.lineWidth=2;g.beginPath();g.arc(cx,cy,7,0,7);g.stroke()}
+const roH=new ResizeObserver(drawHeat);roH.observe(hc);
+hc.addEventListener('click',e=>{if(!heat)return;const rc=hc.getBoundingClientRect(),L=52,pw=rc.width-L-10,ph=rc.height-44;const fx=(e.clientX-rc.left-L)/pw,fy=1-(e.clientY-rc.top-10)/ph;if(fx<0||fx>1||fy<0||fy>1)return;
+ const{r,n0,ax,ay}=heat,i=Math.min(n0-1,fx*n0|0),j=Math.min(n0-1,fy*n0|0);const vx=SW[ax][2]+(SW[ax][3]-SW[ax][2])*i/(n0-1),vy=SW[ay][2]+(SW[ay][3]-SW[ay][2])*j/(n0-1),t=r[j*n0+i];
+ const set=(a,v)=>{const k=SW[a][0];if(k==='MASS')return;const p=PM[k];P[k]=clamp(Math.round(v/p.step)*p.step,p.min,p.max);xcpWrite(k)};set(ax,vx);set(ay,vy);saveP();drawInsp();drawImpact();drawA2L();drawHeat();
+ $('#ginfo').innerHTML=`Applied ${SW[ax][1]} ${vx.toFixed(0)}, ${SW[ay][1]} ${vy.toFixed(0)} → 0–100 km/h ${t>=30?'not reached':t.toFixed(2)+' s'}${SW[ax][0]==='MASS'||SW[ay][0]==='MASS'?' (mass is a sweep-only variable, not written to an ECU)':''}.`});
+async function drawHw(){const has=!!navigator.gpu&&await gpuInit();$('#hw').innerHTML=[['GPU (WebGL)',R3?esc(R3.gpu):'WebGL unavailable'],['WebGL version',R3?(R3.gl2?'WebGL 2, high-performance preference':'WebGL 1'):'—'],['WebGPU compute',has?'Available · '+esc(gname):'Not available here (CPU workers used)'],['CPU threads',(navigator.hardwareConcurrency||'?')+` · ${NC} sweep workers`],['Device memory',navigator.deviceMemory?navigator.deviceMemory+' GB (browser-reported, capped)':'not reported'],['Display',`${screen.width}×${screen.height} @ ${devicePixelRatio}x`]].map(([a,b])=>`<span>${a}</span><span>${b}</span>`).join('')}
+
+/* ---------- Developer ---------- */
+$('#epb').innerHTML=[['Live signals (VSS)','COVESA VSS 4.x, KUKSA databroker gRPC','sdv-lab.local:55555 (TLS)'],['SOA services','AUTOSAR SOME/IP + SOME/IP-SD','UDP 30509 · SD 224.244.224.245:30490'],['Diagnostics','ISO 14229 UDS on ISO 13400 DoIP','TCP 13400 · TLS 3496 · LA 0x1000'],['Measurement & calibration','ASAM XCP 1.5 on UDP, A2L','UDP 5555'],['Remote diagnostics / telemetry','MQTT 5 over TLS 1.3 (mTLS)','mqtts://sdv-lab.local:8883'],['Time sync','IEEE 802.1AS gPTP','EtherType 0x88F7'],['Logging','ASAM MDF4, PCAP-NG export','REST /api/v1/record'],['Web / IoT apps','REST + WebSocket JSON','https://sdv-lab.local:8443/ws']].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td class="m">${r[2]}</td></tr>`).join('');
+function drawA2L(){let s=`ASAP2_VERSION 1 71\n/begin PROJECT SDV_PLATFORM "Virtual EV skateboard platform"\n /begin MODULE SDV ""\n  /begin MOD_PAR "" ECU "SDV zonal platform" /end MOD_PAR\n  /begin IF_DATA XCP\n   /begin XCP_ON_UDP_IP 0x0105 5555 ADDRESS "10.0.0.1" /end XCP_ON_UDP_IP\n  /end IF_DATA\n  /begin COMPU_METHOD CM_IDENT "" IDENTICAL "%8.3" "" /end COMPU_METHOD\n  /begin RECORD_LAYOUT RL_FLOAT32 FNC_VALUES 1 FLOAT32_IEEE COLUMN_DIR DIRECT /end RECORD_LAYOUT\n`;
+ PDEF.forEach(p=>{s+=`\n  /* ${CM[p.ecu].n}, current value ${P[p.k]} ${p.u} */\n  /begin CHARACTERISTIC ${p.k} "${p.d}"\n   VALUE 0x${hx(p.addr,8)} RL_FLOAT32 0 CM_IDENT ${p.min} ${p.max}\n   PHYS_UNIT "${p.u}"\n  /end CHARACTERISTIC\n`});
+ $('#a2l').textContent=s+` /end MODULE\n/end PROJECT\n`}
+$$('[data-copy]').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText($('#'+b.dataset.copy).textContent);$('#cpm').textContent='Copied.'}catch(e){const r=document.createRange();r.selectNodeContents($('#'+b.dataset.copy));getSelection().removeAllRanges();getSelection().addRange(r);$('#cpm').textContent='Selected. Press Ctrl+C to copy.'}});
+
+/* ---------- Controls, tabs, loop ---------- */
+function tabTo(t){$$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));$$('section.band').forEach(s=>s.hidden=s.id!=='t-'+t);if(t==='sig')drawScope();if(t==='gpu'){drawHeat();drawHw()}if(t==='sec')drawSec();if(t==='diag'){drawDiagState();drawDtc()}}
+$('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)tabTo(b.dataset.t)};
+$('#modes').onclick=e=>{const b=e.target.closest('button');if(!b)return;mode=b.dataset.m;S.lp=0;$$('#modes button').forEach(x=>x.classList.toggle('on',x===b));$('#manual').style.display=mode==='manual'?'flex':'none'};
+$('#run').onclick=e=>{running=!running;e.target.textContent=running?'Running':'Paused';e.target.classList.toggle('on',running);e.target.setAttribute('aria-pressed',running)};
+$('#spd').onchange=e=>simx=+e.target.value;
+['thr','brk','steer'].forEach((k,i)=>{$(['#uthr','#ubrk','#ustr'][i]).oninput=e=>U[k]=+e.target.value});
+$$('.viewsw button').forEach(b=>b.onclick=()=>{view=b.dataset.v;$$('.viewsw button').forEach(x=>x.classList.toggle('on',x===b));c3.hidden=view!=='3d';$('#s2').toggleAttribute('hidden',view!=='2d');if(view==='2d')paint2d()});
+let fps=0,lastF=0,lastC=0;
+function ui(){$('#kv').textContent=(S.v*3.6).toFixed(0);$('#kp').textContent=S.P.toFixed(0);$('#ks').textContent=(S.socShown*100).toFixed(1);$('#kt').textContent=S.Tcell.toFixed(1);
+ const kl=$('#kl');kl.textContent=S.limiter;kl.className=/BMS|MCU|VCU|limp|off/.test(S.limiter)?'amb':'';
+ liveInsp();if(view==='2d')paint2d();if(!paused&&!$('#t-trace').hidden)drawTrace();if(!$('#t-sig').hidden){drawVss();drawScope()}if(!$('#t-sec').hidden)secCounters();if(!$('#t-diag').hidden&&tick%5===0)drawDtc()}
+let prev=performance.now(),acc=0,uiAcc=0;
+function loop(now){const dt=Math.min(0.1,(now-prev)/1000);prev=now;
+ if(running){acc+=dt*simx;while(acc>=0.02){step(0.02);acc-=0.02;hT+=0.02;if(hT>=0.25){hT=0;hist.push([S.v*3.6,S.P,S.Tcell]);if(hist.length>240)hist.shift()}}}
+ uiAcc+=dt;if(uiAcc>=0.1){uiAcc=0;tick++;if(running)genFrames();if(now-lastF>1000){fps=Math.round((tcount-lastC)*1000/(now-lastF));lastC=tcount;lastF=now;$('#tfps').textContent=`${fps} frames/s on the trace`}ui()}
+ if(view==='3d')paint3d(dt);requestAnimationFrame(loop)}
+try{R3=init3d()}catch(e){R3=null}
+build2d();if(!R3){view='2d';c3.hidden=true;$('#s2').removeAttribute('hidden');$$('.viewsw button').forEach(x=>x.classList.toggle('on',x.dataset.v==='2d'))}
+$('#dtgt').value=sel;drawImpact();drawInsp();drawA2L();drawSec();drawDtc();drawDiagState();logc('mut','UDS console. Pick a target ECU, open an extended session (10 03), then read, authenticate or run routines.');
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

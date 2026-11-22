@@ -1,0 +1,214 @@
+# Single source of truth for the SDV platform lab.
+# Extracted from the Phase 1 browser lab (artifact TJtSuZDN3MiTcbQmG3Jb3G, version 1795315687-dabd).
+# Consumers: crates/twin-core (build.rs), crates/gateway, xtask (A2L, VSS, DBC, constants).
+# Values are sample data (VIN, serials, certificates are fictional).
+
+vehicle:
+  vin: XSDV0PLAT00000042
+  mass_kg: 2150.0
+  gravity: 9.81
+  wheel_radius_m: 0.35
+  gear_ratio: 9.0
+  pack_capacity_ah: 225.0
+  pack_series_cells: 96
+  drag_cda: 0.4032          # 0.5 * rho * Cd * A lumped, N per (m/s)^2
+  rolling_coeff: 0.011
+  inverter_eff: 0.92
+  traction_mu: 1.05         # tyre force limit as multiple of m*g
+  cell_ocv_base_v: 3.3
+  cell_ocv_span_v: 0.9
+  pack_resistance_ohm: 0.09
+  step_s: 0.02              # simulation step used by the lab (50 Hz)
+
+addresses:
+  doip_tester: 0x0E80
+  doip_tcu: 0x0E00
+  doip_gateway: 0x1000
+  xcp_base: 0x80010000
+  xcp_stride: 4
+  uds_demo_key_xor: 0xA5C3F00F  # demo SecurityAccess: key = seed XOR this
+
+components:
+  - {id: hpc,  sn: HPC,     name: Central HPC,                    la: 0x1001, ip: 10.0.0.10, pos: [0.5, 0.8, 0],        xy: [610, 230], role: "Vehicle computer: SOA services, sensor fusion, OTA master and the network IDS."}
+  - {id: gw,   sn: Gateway, name: Central gateway,                la: 0x1000, ip: 10.0.0.1,  pos: [0.02, 0.8, 0.36],     xy: [480, 320], role: "Ethernet switch and router, DoIP edge node, firewall and gPTP grandmaster."}
+  - {id: vcu,  sn: VCU,     name: Vehicle control unit,           la: 0x1201, ip: 10.0.0.20, pos: [0.02, 0.8, -0.36],    xy: [480, 140], role: "Pedal map, torque arbitration and split, speed limiting, drive modes."}
+  - {id: zcf,  sn: Zone F,  name: Zonal controller front,        la: 0x1101, ip: 10.0.1.1,  pos: [1.68, 0.64, -0.55],   xy: [800, 90],  role: "Front zone I/O, CAN-FD to Ethernet gateway for brakes, steering, thermal."}
+  - {id: zcr,  sn: Zone R,  name: Zonal controller rear,         la: 0x1102, ip: 10.0.2.1,  pos: [-1.7, 0.64, 0.55],    xy: [190, 360], role: "Rear zone I/O, CAN-FD to Ethernet gateway for BMS and charger."}
+  - {id: bms,  sn: BMS,     name: HV battery + BMS,               la: 0x1301, ip: null,      pos: [0, 0.3, 0],           xy: [330, 230], role: "96s pack, 80 kWh, ~225 Ah. Cell monitoring, current and thermal limits, contactors."}
+  - {id: mcuf, sn: Motor F, name: Front e-motor + inverter,       la: 0x1401, ip: 10.0.1.20, pos: [1.45, 0.36, 0],       xy: [800, 230], role: "PMSM with SiC inverter, 9:1 single-speed reduction."}
+  - {id: mcur, sn: Motor R, name: Rear e-motor + inverter,        la: 0x1402, ip: 10.0.2.20, pos: [-1.45, 0.36, 0],      xy: [190, 230], role: "Main drive PMSM with SiC inverter, 9:1 reduction."}
+  - {id: esc,  sn: ESC,     name: Brake-by-wire / ESC,            la: 0x1501, ip: null,      pos: [1.86, 0.6, 0.55],     xy: [880, 370], role: "Friction and regen blending, ABS/ESC, wheel-speed sensing."}
+  - {id: eps,  sn: EPS,     name: Electric power steering,        la: 0x1502, ip: null,      pos: [1.12, 0.46, 0],       xy: [690, 120], role: "Rack-mounted EPS with assist map and steering ratio."}
+  - {id: obc,  sn: OBC,     name: On-board charger,               la: 0x1601, ip: null,      pos: [-2.05, 0.56, -0.45],  xy: [80, 360],  role: "11 kW three-phase AC charger with ISO 15118 plug-and-charge."}
+  - {id: tms,  sn: TMS,     name: Thermal management,             la: 0x1701, ip: null,      pos: [2.18, 0.55, 0],       xy: [930, 90],  role: "Coolant pump, chiller and radiator for battery and inverters."}
+  - {id: tcu,  sn: TCU,     name: Telematics unit (5G),           la: 0x1801, ip: 10.0.0.30, pos: [-0.95, 0.82, -0.45],  xy: [300, 90],  role: "Cellular link, remote diagnostics proxy, OTA download, MQTT telemetry."}
+  - {id: adas, sn: ADAS,    name: ADAS sensors,                  la: 0x1901, ip: 10.0.1.30, pos: [2.32, 0.4, 0],        xy: [940, 230], role: "Front radar and camera, object list to the HPC."}
+
+links:
+  - {a: gw,  b: hpc,   phy: 1000BASE-T1,      sec: MACsec}
+  - {a: gw,  b: zcf,   phy: 1000BASE-T1,      sec: MACsec}
+  - {a: gw,  b: zcr,   phy: 1000BASE-T1,      sec: MACsec}
+  - {a: gw,  b: vcu,   phy: 100BASE-T1,       sec: MACsec}
+  - {a: gw,  b: tcu,   phy: 100BASE-T1,       sec: MACsec}
+  - {a: zcf, b: mcuf,  phy: 100BASE-T1,       sec: MACsec}
+  - {a: zcf, b: adas,  phy: 1000BASE-T1,      sec: MACsec}
+  - {a: zcf, b: esc,   phy: CAN-FD,           sec: SecOC}
+  - {a: zcf, b: eps,   phy: CAN-FD,           sec: SecOC}
+  - {a: zcf, b: tms,   phy: CAN-FD,           sec: SecOC}
+  - {a: zcr, b: mcur,  phy: 100BASE-T1,       sec: MACsec}
+  - {a: zcr, b: bms,   phy: CAN-FD,           sec: SecOC}
+  - {a: zcr, b: obc,   phy: CAN-FD,           sec: SecOC}
+  - {a: tcu, b: cloud, phy: 5G NR,            sec: "TLS 1.3 (mTLS)"}
+  - {a: tester, b: gw, phy: 100BASE-TX (OBD), sec: DoIP over TLS}
+
+# A2L-style calibration parameters. Address = xcp_base + index * xcp_stride.
+parameters:
+  - {key: BMS_I_DIS_MAX,    ecu: bms,  min: 50,   max: 800,   default: 600,  step: 10,   unit: A,     desc: Max pack discharge current}
+  - {key: BMS_I_CHG_MAX,    ecu: bms,  min: 20,   max: 400,   default: 250,  step: 10,   unit: A,     desc: Max charge current (regen + charging)}
+  - {key: BMS_T_DERATE,     ecu: bms,  min: 30,   max: 60,    default: 45,   step: 1,    unit: degC,  desc: Cell temp where power derating starts}
+  - {key: BMS_SOC_MIN,      ecu: bms,  min: 0,    max: 20,    default: 5,    step: 1,    unit: "%",   desc: Lowest usable SOC}
+  - {key: MCUF_TQ_MAX,      ecu: mcuf, min: 0,    max: 400,   default: 250,  step: 5,    unit: Nm,    desc: Front motor torque limit}
+  - {key: MCUF_T_LIMIT,     ecu: mcuf, min: 80,   max: 150,   default: 120,  step: 1,    unit: degC,  desc: Front inverter derate temp}
+  - {key: MCUR_TQ_MAX,      ecu: mcur, min: 0,    max: 500,   default: 350,  step: 5,    unit: Nm,    desc: Rear motor torque limit}
+  - {key: MCUR_T_LIMIT,     ecu: mcur, min: 80,   max: 150,   default: 120,  step: 1,    unit: degC,  desc: Rear inverter derate temp}
+  - {key: VCU_V_MAX,        ecu: vcu,  min: 30,   max: 250,   default: 180,  step: 5,    unit: km/h,  desc: Top speed limit}
+  - {key: VCU_PEDAL_GAIN,   ecu: vcu,  min: 0.5,  max: 2,     default: 1,    step: 0.05, unit: "",    desc: Pedal-to-torque gain}
+  - {key: VCU_TQ_SPLIT_F,   ecu: vcu,  min: 0,    max: 100,   default: 40,   step: 1,    unit: "%",   desc: Front axle torque share}
+  - {key: ESC_REGEN_MAX,    ecu: esc,  min: 0,    max: 250,   default: 150,  step: 5,    unit: kW,    desc: Max regenerative braking power}
+  - {key: ESC_BLEND_V_MIN,  ecu: esc,  min: 0,    max: 30,    default: 6,    step: 1,    unit: km/h,  desc: Below this, friction braking only}
+  - {key: EPS_ASSIST_GAIN,  ecu: eps,  min: 0,    max: 2,     default: 1,    step: 0.05, unit: "",    desc: Steering assist gain}
+  - {key: EPS_RACK_RATIO,   ecu: eps,  min: 10,   max: 20,    default: 15,   step: 0.5,  unit: ":1",  desc: Steering ratio}
+  - {key: OBC_P_MAX,        ecu: obc,  min: 1,    max: 22,    default: 11,   step: 0.5,  unit: kW,    desc: AC charging power limit}
+  - {key: TMS_PUMP_DUTY,    ecu: tms,  min: 10,   max: 100,   default: 60,   step: 5,    unit: "%",   desc: Coolant pump duty}
+  - {key: TMS_COOLANT_SET,  ecu: tms,  min: 15,   max: 40,    default: 25,   step: 1,    unit: degC,  desc: Coolant target temp}
+  - {key: HPC_IDS_SENS,     ecu: hpc,  min: 1,    max: 5,     default: 3,    step: 1,    unit: "",    desc: IDS plausibility sensitivity}
+  - {key: GW_RATE_LIMIT,    ecu: gw,   min: 100,  max: 10000, default: 2000, step: 100,  unit: msg/s, desc: Per-source rate limit (DoS guard)}
+  - {key: TCU_UPLOAD_S,     ecu: tcu,  min: 1,    max: 60,    default: 5,    step: 1,    unit: s,     desc: Telemetry upload period}
+  - {key: ADAS_AEB_TTC,     ecu: adas, min: 0.5,  max: 3,     default: 1.5,  step: 0.1,  unit: s,     desc: AEB trigger time-to-collision}
+  - {key: ZCF_WDG_MS,       ecu: zcf,  min: 10,   max: 500,   default: 100,  step: 10,   unit: ms,    desc: Zone watchdog timeout}
+  - {key: ZCR_WDG_MS,       ecu: zcr,  min: 10,   max: 500,   default: 100,  step: 10,   unit: ms,    desc: Zone watchdog timeout}
+
+# VSS signals. `source` names a twin-core signal accessor (see crates/twin-core/src/signals.rs).
+signals:
+  - {path: Vehicle.Speed,                                                      unit: km/h, ecu: hpc,  source: speed_kmh,        dtype: float}
+  - {path: Vehicle.TraveledDistance,                                           unit: km,   ecu: hpc,  source: odo_km,          dtype: float}
+  - {path: Vehicle.Chassis.Accelerator.PedalPosition,                          unit: "%",  ecu: vcu,  source: throttle_pct,     dtype: float}
+  - {path: Vehicle.Private.VCU.ActiveLimiter,                                  unit: "",   ecu: vcu,  source: limiter,          dtype: string}
+  - {path: Vehicle.Powertrain.TractionBattery.StateOfCharge.Displayed,         unit: "%",  ecu: bms,  source: soc_shown_pct,    dtype: float}
+  - {path: Vehicle.Powertrain.TractionBattery.CurrentVoltage,                  unit: V,    ecu: bms,  source: pack_v,           dtype: float}
+  - {path: Vehicle.Powertrain.TractionBattery.CurrentCurrent,                  unit: A,    ecu: bms,  source: pack_a,           dtype: float}
+  - {path: Vehicle.Powertrain.TractionBattery.CurrentPower,                    unit: kW,   ecu: bms,  source: pack_kw,          dtype: float}
+  - {path: Vehicle.Powertrain.TractionBattery.Temperature.Max,                 unit: degC, ecu: bms,  source: cell_max_c,       dtype: float}
+  - {path: Vehicle.Powertrain.ElectricMotor.Front.Torque,                      unit: Nm,   ecu: mcuf, source: torque_front_nm,   dtype: float}
+  - {path: Vehicle.Powertrain.ElectricMotor.Front.Speed,                       unit: rpm,  ecu: mcuf, source: motor_rpm,        dtype: float}
+  - {path: Vehicle.Powertrain.ElectricMotor.Front.Inverter.Temperature,        unit: degC, ecu: mcuf, source: inverter_front_c, dtype: float}
+  - {path: Vehicle.Powertrain.ElectricMotor.Rear.Torque,                       unit: Nm,   ecu: mcur, source: torque_rear_nm,    dtype: float}
+  - {path: Vehicle.Powertrain.ElectricMotor.Rear.Speed,                        unit: rpm,  ecu: mcur, source: motor_rpm,        dtype: float}
+  - {path: Vehicle.Powertrain.ElectricMotor.Rear.Inverter.Temperature,         unit: degC, ecu: mcur, source: inverter_rear_c,  dtype: float}
+  - {path: Vehicle.Chassis.Brake.PedalPosition,                                unit: "%",  ecu: esc,  source: brake_pct,        dtype: float}
+  - {path: Vehicle.Private.Brake.CircuitPressure,                              unit: bar,  ecu: esc,  source: brake_bar,        dtype: float}
+  - {path: Vehicle.Private.Brake.RegenPower,                                   unit: kW,   ecu: esc,  source: regen_kw,         dtype: float}
+  - {path: Vehicle.Chassis.SteeringWheel.Angle,                                unit: deg,  ecu: eps,  source: steer_deg,        dtype: float}
+  - {path: Vehicle.Powertrain.TractionBattery.Charging.IsCharging,             unit: "",   ecu: obc,  source: is_charging,      dtype: bool}
+  - {path: Vehicle.Powertrain.TractionBattery.Charging.ChargeRate,             unit: kW,   ecu: obc,  source: charge_kw,        dtype: float}
+  - {path: Vehicle.Private.Thermal.CoolantTemperature,                         unit: degC, ecu: tms,  source: coolant_c,        dtype: float}
+  - {path: Vehicle.Private.HPC.CpuLoad,                                        unit: "%",  ecu: hpc,  source: hpc_load_pct,     dtype: float}
+
+# Fault memory. status 0x09 = testFailed + confirmed (active), 0x08 = confirmed only (stored).
+dtcs:
+  - {code: P0A7E, ecu: bms,  desc: Battery pack overtemperature}
+  - {code: P0A3C, ecu: mcur, desc: Rear inverter overcurrent}
+  - {code: P0A2F, ecu: mcuf, desc: Front inverter overtemperature}
+  - {code: P0A30, ecu: mcur, desc: Rear inverter overtemperature}
+  - {code: C0031, ecu: esc,  desc: Front-left wheel speed sensor circuit}
+  - {code: U0298, ecu: gw,   desc: Lost communication with zonal controller rear}
+
+faults:
+  - {key: cell_hot,  name: Cell overtemperature (BMS),           effect: "Adds 30 kW heat in the pack; BMS_T_DERATE limits power"}
+  - {key: inv_oc,    name: Rear inverter overcurrent,            effect: "Rear axle goes to limp mode, front carries all torque"}
+  - {key: wss,       name: Front-left wheel-speed sensor lost,   effect: "ESC disables regen, friction braking only"}
+  - {key: link_r,    name: Rear zone Ethernet link down,         effect: "gw-zcr link lost: rear motor and BMS unreachable"}
+
+drive_cycle:   # time_s, speed_kmh, repeats every 172 s
+  - [0, 0]
+  - [6, 0]
+  - [20, 50]
+  - [40, 50]
+  - [50, 0]
+  - [56, 0]
+  - [75, 100]
+  - [100, 130]
+  - [120, 130]
+  - [135, 60]
+  - [150, 60]
+  - [165, 0]
+  - [172, 0]
+
+# CAN-FD messages on the zonal links. Payload layout only; SecOC freshness + 24-bit MAC are appended per link.
+# Signals are big-endian (Motorola). raw = round((value - offset) / factor). `source` is a twin signal accessor,
+# `param:NAME` a calibration parameter, `const:X` a constant. `invalid_when: wss` encodes 0xFFFF while that fault is active.
+can_messages:
+  - id: 0x1A0
+    name: BMS_Status
+    sender: bms
+    link: zcr-bms
+    cycle_ms: 100
+    signals:
+      - {name: SOC,          start_byte: 0, bytes: 2, signed: false, factor: 0.01, offset: 0,   unit: "%",  source: soc_shown_pct}
+      - {name: PackVoltage,  start_byte: 2, bytes: 2, signed: false, factor: 0.1,  offset: 0,   unit: V,    source: pack_v}
+      - {name: PackCurrent,  start_byte: 4, bytes: 2, signed: true,  factor: 0.1,  offset: 0,   unit: A,    source: pack_a}
+      - {name: CellMaxTemp,  start_byte: 6, bytes: 2, signed: false, factor: 0.1,  offset: -40, unit: degC, source: cell_max_c}
+  - id: 0x0C8
+    name: BrakeStatus
+    sender: esc
+    link: zcf-esc
+    cycle_ms: 100
+    signals:
+      - {name: BrakePressure, start_byte: 0,  bytes: 2, signed: false, factor: 0.1,  offset: 0, unit: bar,  source: brake_bar}
+      - {name: RegenPower,    start_byte: 2,  bytes: 2, signed: false, factor: 0.1,  offset: 0, unit: kW,   source: regen_kw}
+      - {name: WheelSpeedFL,  start_byte: 4,  bytes: 2, signed: false, factor: 0.01, offset: 0, unit: km/h, source: speed_kmh, invalid_when: wss}
+      - {name: WheelSpeedFR,  start_byte: 6,  bytes: 2, signed: false, factor: 0.01, offset: 0, unit: km/h, source: speed_kmh}
+      - {name: WheelSpeedRL,  start_byte: 8,  bytes: 2, signed: false, factor: 0.01, offset: 0, unit: km/h, source: speed_kmh}
+      - {name: WheelSpeedRR,  start_byte: 10, bytes: 2, signed: false, factor: 0.01, offset: 0, unit: km/h, source: speed_kmh}
+  - id: 0x0D0
+    name: SteeringStatus
+    sender: eps
+    link: zcf-eps
+    cycle_ms: 100
+    signals:
+      - {name: SteeringAngle, start_byte: 0, bytes: 2, signed: true,  factor: 0.1,   offset: 0, unit: deg, source: steer_deg}
+      - {name: AssistGain,    start_byte: 2, bytes: 2, signed: false, factor: 0.001, offset: 0, unit: "",  source: "param:EPS_ASSIST_GAIN"}
+  - id: 0x2A0
+    name: ThermalStatus
+    sender: tms
+    link: zcf-tms
+    cycle_ms: 100
+    signals:
+      - {name: PumpDuty,    start_byte: 0, bytes: 1, signed: false, factor: 1,   offset: 0,   unit: "%",  source: "param:TMS_PUMP_DUTY"}
+      - {name: CoolantTemp, start_byte: 1, bytes: 2, signed: false, factor: 0.1, offset: -40, unit: degC, source: coolant_c}
+  - id: 0x3B0
+    name: ChargerStatus
+    sender: obc
+    link: zcr-obc
+    cycle_ms: 100
+    signals:
+      - {name: ChargePower,   start_byte: 0, bytes: 2, signed: false, factor: 0.01, offset: 0, unit: kW, source: charge_kw}
+      - {name: PhaseVoltage,  start_byte: 2, bytes: 2, signed: false, factor: 0.1,  offset: 0, unit: V,  source: "const:230"}
+      - {name: PhaseCurrent,  start_byte: 4, bytes: 2, signed: false, factor: 0.1,  offset: 0, unit: A,  source: charge_a}
+
+# Live data identifiers readable with UDS 0x22. value_u16 = round((x + offset) * scale), clamped to 0..65535.
+dids:
+  - {ecu: bms,  did: 0x4001, name: SOC,            source: soc_shown_pct,    scale: 100, offset: 0,  unit: "%"}
+  - {ecu: bms,  did: 0x4002, name: Pack voltage,   source: pack_v,           scale: 10,  offset: 0,  unit: V}
+  - {ecu: bms,  did: 0x4003, name: Cell max temp,  source: cell_max_c,       scale: 10,  offset: 40, unit: degC}
+  - {ecu: mcuf, did: 0x4101, name: Motor speed,    source: motor_rpm,        scale: 1,   offset: 0,  unit: rpm}
+  - {ecu: mcuf, did: 0x4102, name: Torque,         source: torque_front_nm,  scale: 10,  offset: 0,  unit: Nm}
+  - {ecu: mcuf, did: 0x4103, name: Inverter temp,  source: inverter_front_c, scale: 10,  offset: 40, unit: degC}
+  - {ecu: mcur, did: 0x4101, name: Motor speed,    source: motor_rpm,        scale: 1,   offset: 0,  unit: rpm}
+  - {ecu: mcur, did: 0x4102, name: Torque,         source: torque_rear_nm,   scale: 10,  offset: 0,  unit: Nm}
+  - {ecu: mcur, did: 0x4103, name: Inverter temp,  source: inverter_rear_c,  scale: 10,  offset: 40, unit: degC}
+  - {ecu: esc,  did: 0x4201, name: Brake pressure, source: brake_bar,        scale: 10,  offset: 0,  unit: bar}
+  - {ecu: esc,  did: 0x4202, name: Regen power,    source: regen_kw,         scale: 10,  offset: 0,  unit: kW}
+  - {ecu: vcu,  did: 0x4301, name: Vehicle speed,  source: speed_kmh,        scale: 100, offset: 0,  unit: km/h}
+  - {ecu: obc,  did: 0x4401, name: Charge power,   source: charge_kw,        scale: 100, offset: 0,  unit: kW}
+  - {ecu: tms,  did: 0x4501, name: Coolant temp,   source: coolant_c,        scale: 10,  offset: 40, unit: degC}

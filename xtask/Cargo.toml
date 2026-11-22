@@ -1,0 +1,20 @@
+[package]
+name = "xtask"
+description = "Generators driven by spec/platform.yaml: A2L, VSS, DBC and a JSON copy of the spec."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "xtask"
+path = "src/main.rs"
+
+[dependencies]
+spec-model = { path = "../crates/spec-model" }
+serde_json.workspace = true
+
+[dev-dependencies]
+twin-core = { path = "../crates/twin-core" }

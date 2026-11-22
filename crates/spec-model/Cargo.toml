@@ -1,0 +1,10 @@
+[package]
+name = "spec-model"
+description = "Parser for spec/platform.yaml, shared by build scripts, the gateway and xtask."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_yaml.workspace = true
