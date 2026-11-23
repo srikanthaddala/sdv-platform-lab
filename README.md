@@ -4,7 +4,7 @@ A Rust vehicle twin that behaves like a real EV for developing and testing charg
 The same physics runs in the browser (WebAssembly) and on a backend that speaks real vehicle protocols.
 
 Read `docs/STATUS.md` first: what is done, how each claim is checked, what is not done.
-`docs/PHASE2_PLAN.md` is the original plan; `docs/HANDOFF.md` is the hand-off for a new session.
+`docs/PHASE2_PLAN.md` is the original plan; `docs/HANDOFF.md` is the hand-off for a new maintainer.
 
 ## Quick start
 

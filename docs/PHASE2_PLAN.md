@@ -14,7 +14,7 @@ charging tools, ML solutions, cybersecurity tools and other IoT work without a c
 number is produced by the physics (battery, thermal, motors, brakes, charging), not by scripted replies. Faults
 change the physics, and the physics changes the faults.
 
-Phase 1 (browser lab, a single-file browser lab) stays as the front end.
+Phase 1 (the single-file browser lab) stays as the front end.
 
 ## 2. Build vs reuse
 

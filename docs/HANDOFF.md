@@ -1,8 +1,8 @@
 # SDV Platform Lab, Phase 2 (read this first)
 
 Owner: Sri. Evidence, measurements and gaps: `docs/STATUS.md`. Plan: `docs/PHASE2_PLAN.md`. Overview: `README.md`.
-Phase 1 (browser lab, the UI and reference model): a single-file browser lab
-in `tests/reference/phase1-sdv-platform-lab.html`.
+Phase 1 (browser lab, the UI and reference model) is a single-file HTML app, kept verbatim as a test reference in
+`tests/reference/phase1-sdv-platform-lab.html`.
 
 ## What this is
 A simulated EV skateboard that behaves like a real vehicle when tools attach to it: commands in, sensor values and bus
