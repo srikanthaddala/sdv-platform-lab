@@ -27,7 +27,7 @@ The IDS is an optional plug-in, not core.
 
 ## Machine
 Ryzen 9 9900X (12 cores), 47 GB RAM, RTX 3090, Docker, Rust 1.98, wasm32 + thumbv7em targets, wasm-bindgen-cli 0.2.130.
-Renode 1.17 portable in `~/opt/renode`. KVM works. `vcan` is not loaded (needs root). `~/ref/everest-demo` is a reference
+Renode 1.17 portable in `~/opt/renode`. KVM works. `vcan0` needs root once per boot (see below). `~/ref/everest-demo` is a reference
 clone. Firefox is the snap build: run headless with a profile under `~/snap/firefox/common` (see STATUS.md).
 
 ## Where things are
@@ -42,9 +42,8 @@ web/                      browser client                   tests/reference/  the
 
 ## State
 All milestones and the second-round items (TLS, Plug and Charge, OCPP SP2/3, ISO 15118-20, SOME/IP, PCAP-NG/MDF4
-recording, 3D bench, WebGPU sweep) are done and checked; see docs/STATUS.md. The one open item is twin-to-Renode over vcan,
-which needs `sudo modprobe vcan && sudo ip link add dev vcan0 type vcan && sudo ip link set up vcan0` once, then
-`cargo test -p gateway --test hil_vcan -- --ignored --nocapture`. Validation tools live in the `sdv-tools` image (tshark,
+recording, 3D bench, WebGPU sweep) are done and checked; see docs/STATUS.md. Twin-to-Renode over vcan0 is verified too (2026-11-23). It needs `sudo modprobe vcan && sudo ip link add dev vcan0 type vcan && sudo ip link set up vcan0`
+once per boot, then `cargo test -p gateway --test hil_vcan -- --ignored --nocapture` (~250 s). Validation tools live in the `sdv-tools` image (tshark,
 asammdf): keep it, Sri asked not to delete installed tools.
 
 ## Useful commands

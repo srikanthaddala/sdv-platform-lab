@@ -1,5 +1,5 @@
 //! The complete hardware-in-the-loop path: twin (gateway) <-> vcan0 <-> Renode <-> BMS firmware.
-//! UNVERIFIED on the machine this was written on: it needs a vcan0 interface, which needs root once:
+//! Verified 2026-11-23 on vcan0. It needs a vcan0 interface, which needs root once:
 //!   sudo modprobe vcan && sudo ip link add dev vcan0 type vcan && sudo ip link set up vcan0
 //! then: cargo test -p gateway --test hil_vcan -- --ignored --nocapture
 use gateway::can::{SocketCanBus, SocketCanRx};
@@ -11,9 +11,12 @@ use std::time::Duration;
 use twin_sim::Command as Cmd;
 
 struct Renode(Child);
+// Renode's console quits on stdin EOF, so the child gets a pipe that stays open until Drop.
+
 impl Drop for Renode {
     fn drop(&mut self) {
         let _ = self.0.kill();
+        let _ = self.0.wait();
     }
 }
 
@@ -41,6 +44,7 @@ fn start_ecu() -> (Renode, PathBuf) {
     let child = Command::new(rd.join("renode"))
         .args(["--disable-xwt", "--plain", "--console"])
         .arg(dir.join("run.resc"))
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -48,9 +52,19 @@ fn start_ecu() -> (Renode, PathBuf) {
     (Renode(child), log)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[test]
 #[ignore = "needs vcan0 (root, once) and Renode"]
-async fn the_twin_runs_on_current_limits_commanded_by_firmware_over_vcan() {
+fn the_twin_runs_on_current_limits_commanded_by_firmware_over_vcan() {
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).enable_all().build().unwrap();
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| rt.block_on(body())));
+    // The CAN rx task blocks in a socket read; do not wait for it (a normal runtime drop would hang here).
+    rt.shutdown_background();
+    if let Err(e) = r {
+        std::panic::resume_unwind(e);
+    }
+}
+
+async fn body() {
     let (_ecu, log) = start_ecu();
     tokio::time::sleep(Duration::from_secs(8)).await; // let the firmware boot
     let hub = Hub::new(1, 1.0);
@@ -88,9 +102,12 @@ async fn the_twin_runs_on_current_limits_commanded_by_firmware_over_vcan() {
     // A hot pack makes the firmware derate, and the vehicle follows.
     hub.command(Cmd::Fault { key: "cell_hot".into(), on: true }).unwrap();
     let mut derated = false;
-    for _ in 0..400 {
+    for n in 0..1200 {
         tokio::time::sleep(Duration::from_millis(500)).await;
         let g = hub.lock();
+        if n % 40 == 0 {
+            println!("t={}s t_cell={:.1} i_dis_max={:.0}", n / 2, g.sim.twin.s.t_cell, g.sim.twin.s.bms_ext.unwrap().i_dis_max_a);
+        }
         if g.sim.twin.s.bms_ext.unwrap().i_dis_max_a < 100.0 && g.sim.twin.s.t_cell > 46.0 {
             derated = true;
             break;

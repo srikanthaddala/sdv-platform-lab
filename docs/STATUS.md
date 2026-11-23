@@ -11,7 +11,7 @@ machine and passed; anything not run says so.
 | M1 | Rust physics core, virtual clock, scenarios, faults, deterministic replay | Done | `cargo test -p twin-core -p twin-sim` |
 | M2 | Gateway: UDS/DoIP, XCP, REST+WebSocket, MQTT, KUKSA, CAN-FD+SecOC, WASM browser client | Done, except TLS (see gaps). The Docker deployment (`compose/docker-compose.yml`) was brought up and all four Rust example clients ran against it | `cargo test -p gateway`, `cargo test -p wasm-check`, KUKSA via `-- --ignored`, `cargo run -p gateway --example uds_doip` etc. |
 | M3 | Charging loop with a real EVerest charger | Done: IEC 61851; ISO 15118-2 under OCPP 2.0.1 (SP1-3, RFID and Plug and Charge); ISO 15118-20 AC | `cargo test -p gateway --test everest_live -- --ignored`, `--test everest_ocpp_live -- --ignored` |
-| M4 | Virtual ECUs in Renode | Done for ECU-to-plant-stub; **twin-to-ECU over vcan not run** (needs root once) | `cargo test -p gateway --test renode_loop -- --ignored` |
+| M4 | Virtual ECUs in Renode | Done: ECU-to-plant-stub, and twin-to-ECU over vcan0 (verified 2026-11-23) | `cargo test -p gateway --test renode_loop -- --ignored`, `cargo test -p gateway --test hil_vcan -- --ignored --nocapture` |
 | M5 | Fleet datasets, detector harness, fuzzing | Done | `cargo test -p fleet`, `cargo test -p gateway --test fuzz` |
 
 ## The fidelity contract (docs/PHASE2_PLAN.md section 4)
@@ -74,9 +74,6 @@ expires every client.
 
 ## Open gaps (not done)
 
-- **Twin <-> Renode over vcan**: the script (`hil/renode/bms-vcan.resc`) and test (`hil_vcan.rs`) exist and compile but have
-  never run, because creating `vcan0` needs root. Also unknown: whether Renode's emulation speed keeps up with the
-  200 ms fail-safe when paced against a real-time twin.
 - **gPTP on a real wire**: gPTP frames exist only in recordings; putting 802.1AS on an interface needs raw sockets (root).
 - **WebGPU in a browser**: verified natively on the GPU, not inside a browser on this machine.
 - **Conformance**: DoIP, UDS, XCP and SOME/IP are written from the standards and tested against ourselves, against the
@@ -106,3 +103,13 @@ Caveats, all real:
   were not.
 - The images are large (the EVerest manager image is 19.9 GB). `docker compose -f compose/ocpp/docker-compose.yml down`
   and `docker image rm` free it.
+
+## Twin <-> Renode over vcan0 (verified 2026-11-23)
+`cargo test -p gateway --test hil_vcan -- --ignored --nocapture` passes in about 250 s (needs vcan0, created once per boot).
+The twin runs at real time (factor 1.0) against the BMS firmware in Renode: BmsLimits come back over vcan0, a calibration
+written on the twin (BMS_I_DIS_MAX 600 -> 300) is applied by the ECU, and with `cell_hot` the firmware derates as the cell
+passes 45 C (300 A at 46 C, 147 A at 50 C, 102 A at 51.6 C) and the vehicle follows. The 200 ms fail-safe was not a
+problem at this pacing (`rejected=0` throughout); no pacing change was needed.
+Two test-harness bugs were fixed to get there: Renode's console exits on stdin EOF (the child now gets an open pipe), and
+the tokio runtime hung on exit because of the blocking CAN read (now shut down with `shutdown_background`).
+Not covered: faster-than-real-time factors with the ECU.

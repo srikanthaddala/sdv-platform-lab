@@ -28,7 +28,7 @@ Open `http://127.0.0.1:8080`: choose "Browser (WASM twin)" or "Gateway (backend 
 | VSS via Eclipse KUKSA | `127.0.0.1:55555` | `cargo run -p gateway --example vss_get` |
 | MQTT telemetry and remote diagnostics | `127.0.0.1:1883` | `cargo run -p gateway --example mqtt_diag` |
 | REST + WebSocket | `127.0.0.1:8080` | `curl http://127.0.0.1:8080/api/v1/signals` |
-| CAN-FD with SecOC | `--can vcan0` | needs a vcan interface (see STATUS.md) |
+| CAN-FD with SecOC | `--can vcan0` | needs a vcan interface; HIL test verified, see STATUS.md |
 | SOME/IP + SOME/IP-SD | UDP 30509 / 30490 (`--someip`) | see `crates/gateway/tests/someip_e2e.rs` |
 | DoIP over TLS, MQTT mTLS, KUKSA TLS | 3496, 8883, 55555 (`compose/docker-compose.tls.yml`) | `--example uds_doip -- 127.0.0.1:3496 --tls generated/certs` |
 | Recording (PCAP-NG, MDF4) | `POST /api/v1/record/start`, `/stop`, `GET /record/pcapng`, `/record/mdf4` | open in Wireshark or asammdf (`sdv-tools` image) |
