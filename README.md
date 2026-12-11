@@ -3,6 +3,9 @@
 A Rust vehicle twin that behaves like a real EV for developing and testing charging, ML, cybersecurity and IoT tools.
 The same physics runs in the browser (WebAssembly) and on a backend that speaks real vehicle protocols.
 
+Open source under Apache-2.0. **Collaborators welcome**: see [CONTRIBUTING.md](CONTRIBUTING.md) for where help is
+most wanted (conformance testing, gPTP, EV charging paths, more ECUs, ML detectors).
+
 Read `docs/STATUS.md` first: what is done, how each claim is checked, what is not done.
 `docs/PHASE2_PLAN.md` is the original plan; `docs/HANDOFF.md` is the hand-off for a new maintainer.
 
@@ -45,3 +48,8 @@ Open `http://127.0.0.1:8080`: choose "Browser (WASM twin)" or "Gateway (backend 
 | `hil/firmware`, `hil/renode` | Rust firmware for a virtual BMS ECU, run in Renode on an emulated STM32H753. |
 | `compose/everest`, `compose/ocpp` | A real EVerest charger (IEC 61851, or ISO 15118-2 with an OCPP 2.0.1 CSMS). |
 | `web/` | Browser client. `?selftest=1` runs the WASM twin against the native result. |
+
+## Licence
+
+Apache License 2.0, see [LICENSE](LICENSE). Third-party projects used here keep their own licences; see
+`docs/decisions/0001-reuse-licences.md`. EVerest, KUKSA, Mosquitto and Renode run as separate containers or processes.
