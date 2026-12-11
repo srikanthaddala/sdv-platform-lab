@@ -41,6 +41,32 @@ The twin accepts throttle, brake and steering over its API. To do: a bridge to a
 esmini/OpenSCENARIO) so the simulator supplies the road, traffic and sensors while the twin supplies the powertrain,
 battery and network, and an AEB function on the ADAS ECU (the `ADAS_AEB_TTC` calibration exists; the logic does not).
 
+### Sensors and perception (camera, lidar, radar)
+Goal: sensor ECUs in the loop. A driving simulator renders the sensors, sensor ECUs publish their data on the
+vehicle network, an ADAS function reacts, and the twin moves the car.
+
+1. **Simulated sensors**: CARLA provides camera (RGB, depth, segmentation), ray-cast lidar point clouds, radar, GNSS
+   and IMU. The Rust `carla` crate wraps CARLA's C++ client (CARLA 0.9.14-0.9.16), so the bridge can stay in Rust.
+   CARLA runs in synchronous mode and steps in lock-step with the twin's virtual clock.
+2. **Virtual sensor ECUs**: new camera, lidar and radar ECUs in `spec/platform.yaml`. Object lists go to the HPC over
+   SOME/IP (the stack exists today). Raw point clouds go over UDP like a real lidar, because CAN-FD cannot carry them:
+   a 64-channel lidar produces tens of MB/s. ASAM OSI (SensorView/SensorData) is the open format to target for
+   exchange with other tools.
+3. **Perception and ADAS in the loop**: an object detector (on the GPU, or on a real compute board such as a Jetson)
+   feeds AEB or ACC on the ADAS ECU, whose brake and torque requests go back to the twin over the existing network.
+   Security applies too: spoof or replay a sensor's object list and see whether SecOC, MACsec and the IDS stop it.
+4. **Real sensors, open loop**: a real lidar (UDP point clouds) or a radar development kit can stream into the lab for
+   recording, replay and perception tests. This is affordable.
+
+Limits, stated plainly:
+- CARLA's lidar and radar are idealised (ray casting, a simple radar). Good for integration, timing, data pipelines
+  and security tests; not for validating a real sensor's physics.
+- A real sensor in a closed loop with the simulated world needs radar or lidar target simulators, or video injection
+  into the sensor link (GMSL, FPD-Link). That hardware is commercial and expensive, so it is out of scope unless a
+  contributor has access to it.
+- Production ADAS ECUs need the supplier's interfaces and sensor-injection hardware. Same answer.
+- Hardware: CARLA needs an 8 GB GPU (UE4 line) or 16 GB (UE5 line). Development here uses an RTX 3090 (24 GB).
+
 ### Live fleet
 Today the fleet runs offline for datasets. To do: several live twins at once (one gateway per car, or many cars in
 one gateway), each with its own VIN and MQTT/KUKSA topics, for fleet back-end and OTA testing.

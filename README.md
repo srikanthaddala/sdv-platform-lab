@@ -5,7 +5,7 @@ The same physics runs in the browser (WebAssembly) and on a backend that speaks 
 
 Open source under Apache-2.0. **Collaborators welcome**: see [CONTRIBUTING.md](CONTRIBUTING.md) for where help is
 most wanted, and [docs/ROADMAP.md](docs/ROADMAP.md) for what works today and what comes next (real-hardware HIL,
-Android Automotive HMI and cluster, ADAS simulators, live fleets, security testing).
+Android Automotive HMI and cluster, ADAS simulators, camera/lidar/radar sensor ECUs, live fleets, security testing).
 
 Read `docs/STATUS.md` first: what is done, how each claim is checked, what is not done.
 `docs/PHASE2_PLAN.md` is the original plan; `docs/HANDOFF.md` is the hand-off for a new maintainer.
