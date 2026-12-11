@@ -15,6 +15,9 @@ These are the open gaps from `docs/STATUS.md`, plus areas where experience from 
 - **More ECUs and firmware** in Renode, and more scenarios, faults and attacks.
 - **ML on fleet data**: better detectors for the `sdv-fleet score` harness (spoofed torque and replayed SOC are undetected today).
 
+The bigger directions (HMI and cluster, Android Automotive, ADAS simulators, live fleet, real-hardware HIL) are in
+`docs/ROADMAP.md`.
+
 If you want to take one on, open an issue first so we can agree on the approach.
 
 ## Ground rules
