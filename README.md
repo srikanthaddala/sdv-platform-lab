@@ -51,5 +51,10 @@ Open `http://127.0.0.1:8080`: choose "Browser (WASM twin)" or "Gateway (backend 
 
 ## Licence
 
-Apache License 2.0, see [LICENSE](LICENSE). Third-party projects used here keep their own licences; see
+Apache License 2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Third-party projects used here keep their own licences; see
 `docs/decisions/0001-reuse-licences.md`. EVerest, KUKSA, Mosquitto and Renode run as separate containers or processes.
+
+## Safety
+
+This is a simulation and test lab. It is not safety-certified and must not be used to control a real vehicle,
+charger or battery. Protocol implementations are written from the standards but are not certified conformant.

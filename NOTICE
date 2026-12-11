@@ -1,0 +1,7 @@
+SDV Platform Lab
+Copyright 2026 The SDV Platform Lab Authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party projects used by this lab (EVerest, Eclipse KUKSA, Eclipse Mosquitto, Renode, three.js and others)
+are not included in this repository; they keep their own licences. See docs/decisions/0001-reuse-licences.md.
